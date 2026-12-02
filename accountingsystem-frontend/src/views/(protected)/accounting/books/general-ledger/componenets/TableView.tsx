@@ -1,4 +1,4 @@
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableRow, Typography } from '@mui/material'
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableRow } from '@mui/material'
 
 import type { Decimal as DecimalType } from 'decimal.js'
 
@@ -63,7 +63,7 @@ function TableView({ totals, normalBalance, openingBalance, transactionData }: T
         </TableRow>
 
         {transactionData.map(transaction => (
-          <TableRow key={transaction.id}>
+          <TableRow key={transaction.lineId ?? transaction.id}>
             <TableCell>{transaction.date}</TableCell>
             <TableCell>{transaction.journalNumber}</TableCell>
             <TableCell>{transaction.description.length ? transaction.description : '-'}</TableCell>
@@ -82,27 +82,23 @@ function TableView({ totals, normalBalance, openingBalance, transactionData }: T
 
       {/* Table Footer */}
       <TableFooter>
-        <TableRow>
-          <TableCell colSpan={3}>
-            <Typography variant='subtitle2' sx={{ fontWeight: 'bold', color: 'white' }}>
-              Ending Balance
-            </Typography>
+        <TableRow
+          sx={{
+            bgcolor: 'action.selected',
+            '& > .MuiTableCell-root': {
+              color: 'text.primary',
+              typography: 'subtitle2',
+              fontWeight: 700,
+              fontVariantNumeric: 'tabular-nums'
+            }
+          }}
+        >
+          <TableCell component='th' scope='row' colSpan={3}>
+            Ending Balance
           </TableCell>
-          <TableCell align='right'>
-            <Typography variant='subtitle2' sx={{ fontWeight: 'bold', color: 'white' }}>
-              {currencyFormatter.format(totals.debit.toNumber())}
-            </Typography>
-          </TableCell>
-          <TableCell align='right'>
-            <Typography variant='subtitle2' sx={{ fontWeight: 'bold', color: 'white' }}>
-              {currencyFormatter.format(totals.credit.toNumber())}
-            </Typography>
-          </TableCell>
-          <TableCell align='right'>
-            <Typography variant='subtitle2' sx={{ fontWeight: 'bold', color: 'white' }}>
-              {currencyFormatter.format(endingBalance)}
-            </Typography>
-          </TableCell>
+          <TableCell align='right'>{currencyFormatter.format(totals.debit.toNumber())}</TableCell>
+          <TableCell align='right'>{currencyFormatter.format(totals.credit.toNumber())}</TableCell>
+          <TableCell align='right'>{currencyFormatter.format(endingBalance)}</TableCell>
         </TableRow>
       </TableFooter>
     </Table>

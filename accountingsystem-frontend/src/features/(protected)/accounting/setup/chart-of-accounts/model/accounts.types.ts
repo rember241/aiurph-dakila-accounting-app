@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { zUuid } from '@/lib/schemas/uuid'
 
 export type CoreType = 'asset' | 'liability' | 'equity' | 'revenue' | 'expense'
-export const ACCOUNT_CATEGORY_FILTERS = [
+
+const ACCOUNT_CATEGORY_FILTERS = [
   { value: 'bank', label: 'Bank', icon: 'bx-bxs-bank' },
   { value: 'credit_card', label: 'Credit Card', icon: 'bx-credit-card' },
   { value: 'undeposited_cash', label: 'Undeposited Cash', icon: 'bx-money' }
@@ -99,6 +100,7 @@ export type AccountGroup = AccountColumn & { coreType: string }
 
 export type AccountTransaction = {
   id: string
+  lineId?: string
   date: string
   journalNumber: string
   description: string
@@ -115,6 +117,23 @@ export const ACCOUNT_CORE_TYPE_LABELS: Record<CoreType, string> = {
   equity: 'Equity',
   revenue: 'Revenue',
   expense: 'Expenses'
+}
+
+export const ACCOUNT_FILTERS = [
+  { value: '', label: 'All Accounts', icon: 'bx-list-ul' },
+  { value: 'revenue', label: ACCOUNT_CORE_TYPE_LABELS.revenue, icon: 'bx-briefcase' },
+  { value: 'expense', label: ACCOUNT_CORE_TYPE_LABELS.expense, icon: 'bx-receipt' },
+  { value: 'asset', label: ACCOUNT_CORE_TYPE_LABELS.asset, icon: 'bx-buildings' },
+  { value: 'liability', label: ACCOUNT_CORE_TYPE_LABELS.liability, icon: 'bx-money' },
+  { value: 'equity', label: ACCOUNT_CORE_TYPE_LABELS.equity, icon: 'bx-line-chart' },
+  ...ACCOUNT_CATEGORY_FILTERS
+] as const
+
+export function getAccountFilterQuery(filter: AccountFilter) {
+  return {
+    type: ACCOUNT_CORE_TYPE_ORDER.find(type => type === filter),
+    category: ACCOUNT_CATEGORY_FILTERS.find(option => option.value === filter)?.value
+  }
 }
 
 export function getAccountCoreTypeLabel(type: CoreType | string): string {

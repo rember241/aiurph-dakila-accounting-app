@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { useRouter } from 'next/navigation'
 
@@ -11,34 +11,25 @@ import dayjs from 'dayjs'
 
 import { toast, ToastContainer } from 'react-toastify'
 
-import type { GridPaginationModel, GridSortModel } from '@mui/x-data-grid'
-
 import CustomPageHeader from '@components/app/CustomPageHeader'
 import FilterTabs from '@components/app/FilterTabs'
 import {
-  ACCOUNT_CATEGORY_FILTERS,
-  type AccountCategory
+  ACCOUNT_FILTERS,
+  getAccountFilterQuery,
+  type AccountFilter
 } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
 import MultipleAccountSelect from '@components/app/Accounting/MultipleAccountSelect'
 import PeriodRangePicker from '@components/app/Accounting/PeriodRangePicker'
-import getAccountColumns from '@views/(protected)/accounting/books/general-ledger/componenets/GeneralLedgerAccountColumns'
+import LedgerAccountsTable from './componenets/LedgerAccountsTable'
 import { useAccountsTreeQuery } from '@/features/(protected)/accounting/setup/chart-of-accounts/api/accounts.queries'
 import { groupAccounts } from '@/utils/journal-entries/groupAccounts'
 import { useGeneralLedgerAccountsQuery } from '@/features/(protected)/accounting/books/general-ledger/api/general-ledger.queries'
-import CustomTable from '@components/app/CustomTable'
 import CustomDrawer from '@components/app/CustomDrawer'
-import AccountTransactionsModal from '@components/app/Accounting/AccountTransactionsModal'
-import type { GeneralLedgerAccount } from '@/features/(protected)/accounting/books/general-ledger/model/general-ledger.types'
 import PromptUserCard from '@components/app/Accounting/PromptUserCard'
 import { useMeQuery } from '@/features/auth/api/auth.queries'
 import SpinnerCard from '@components/app/Accounting/SpinnerCard'
 import ReportSummaryCards from '@components/app/Accounting/ReportSummaryCards'
 import { currencyFormatter } from '@/utils/currencyFormatter'
-
-const ledgerAccountFilters = [
-  { value: '', label: 'All Accounts', icon: 'bx-list-ul' },
-  ...ACCOUNT_CATEGORY_FILTERS
-] as const
 
 function GeneralLedgerPage() {
   // Used to redirect to the COA page
@@ -47,22 +38,12 @@ function GeneralLedgerPage() {
   // Filter drawer state
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false)
 
-  // Transaction view modal state
-  const [isModalOpen, setIsModalOpen] = useState<boolean>(false)
-
-  // Account whose transactions will be viewed
-  const [accountToView, setAccountToView] = useState<GeneralLedgerAccount | null>(null)
-
   // Date range and selected accounts
   const [startDate, setStartDate] = useState<Dayjs>(dayjs().startOf('month'))
   const [endDate, setEndDate] = useState<Dayjs>(dayjs().endOf('month'))
-  const [category, setCategory] = useState<AccountCategory | ''>('')
+  const [accountFilter, setAccountFilter] = useState<AccountFilter>('')
   const [selectedAccountIds, setSelectedAccounts] = useState<string[] | null>(null)
   const [appliedAccountIds, setAppliedAccounts] = useState<string[] | null>(null)
-
-  // For table pagination and sorting
-  const [paginationModel, setPaginationModel] = useState<GridPaginationModel>({ page: 0, pageSize: 10 })
-  const [sortModel, setSortModel] = useState<GridSortModel>([{ field: 'name', sort: 'asc' }])
 
   /*
    * Separate start/end dates used for the sub-header.
@@ -81,7 +62,7 @@ function GeneralLedgerPage() {
     isPending: areAccountsFetching,
     error: accountsError,
     refetch: fetchAccountOptions
-  } = useAccountsTreeQuery({ category: category || undefined })
+  } = useAccountsTreeQuery({ ...getAccountFilterQuery(accountFilter), is_posting: true })
 
   // Group posting accounts by their core types to be used in the account dropdown
   const accountOptions = useMemo(() => {
@@ -94,25 +75,25 @@ function GeneralLedgerPage() {
   const selectedAccounts = selectedAccountIds ?? accountIds
   const appliedAccounts = appliedAccountIds ?? accountIds
 
-  // TanStack Query hook to fetch general ledger data
+  const reportFilters = {
+    startDate: subHeaderStartDate.format('YYYY-MM-DD'),
+    endDate: subHeaderEndDate.format('YYYY-MM-DD'),
+    accountIds: appliedAccounts
+  }
+
   const {
     data,
     isPlaceholderData,
     refetch: fetchLedgerData,
     error: ledgerError,
     isFetching: isLedgerDataFetching
-  } = useGeneralLedgerAccountsQuery({
-    startDate: subHeaderStartDate.format('YYYY-MM-DD'),
-    endDate: subHeaderEndDate.format('YYYY-MM-DD'),
-    accountIds: appliedAccounts
-  })
+  } = useGeneralLedgerAccountsQuery(reportFilters)
 
   const ledgerData = isPlaceholderData ? undefined : data
 
-  // Return the user to the first page in the table when the ledger display has been updated
-  useEffect(() => {
-    setPaginationModel(prev => ({ ...prev, page: 0 }))
-  }, [ledgerData])
+  const periodLabel = subHeaderStartDate.isSame(subHeaderEndDate, 'day')
+    ? subHeaderStartDate.format('MMM D, YYYY')
+    : `${subHeaderStartDate.format('MMM D, YYYY')} – ${subHeaderEndDate.format('MMM D, YYYY')}`
 
   const ledgerSummary = useMemo(
     () =>
@@ -127,18 +108,6 @@ function GeneralLedgerPage() {
     [ledgerData]
   )
 
-  // Get columns
-  const columns = useMemo(
-    () =>
-      getAccountColumns({
-        onView: row => {
-          setAccountToView(row)
-          setIsModalOpen(true)
-        }
-      }),
-    []
-  )
-
   // Function to handle updating the display
   const handleUpdateDisplay = async () => {
     toast.dismiss()
@@ -151,6 +120,7 @@ function GeneralLedgerPage() {
       }
 
       setAppliedAccounts([...selectedAccounts])
+
       // Update the date ranges in the header
       setSubHeaderStartDate(startDate)
       setSubHeaderEndDate(endDate)
@@ -201,10 +171,10 @@ function GeneralLedgerPage() {
       <Paper sx={{ mb: 3, pt: 2 }}>
         <FilterTabs
           label='Filter ledger accounts'
-          value={category}
-          options={ledgerAccountFilters}
+          value={accountFilter}
+          options={ACCOUNT_FILTERS}
           onChange={value => {
-            setCategory(value)
+            setAccountFilter(value)
             setSelectedAccounts(null)
             setAppliedAccounts(null)
           }}
@@ -223,7 +193,7 @@ function GeneralLedgerPage() {
           <Stack gap={5} alignItems='flex-start' justifyContent='flex-start'>
             {/* Date Range Picker */}
             <Stack gap={1} width='100%' alignItems='flex-start'>
-              <Typography variant='h6'>Data Range</Typography>
+              <Typography variant='h6'>Date Range</Typography>
               <PeriodRangePicker
                 withLabels={false}
                 disabled={areAccountsFetching || isLedgerDataFetching}
@@ -274,7 +244,7 @@ function GeneralLedgerPage() {
         <Alert severity='error' action={<Button onClick={() => fetchAccountOptions()}>Retry</Button>}>
           Unable to load ledger accounts.
         </Alert>
-      ) : accountOptions.length === 0 && category ? (
+      ) : accountOptions.length === 0 && accountFilter ? (
         <Alert severity='info'>No posting accounts match this filter.</Alert>
       ) : accountOptions.length === 0 ? (
         <>
@@ -341,36 +311,21 @@ function GeneralLedgerPage() {
                 </Typography>
               </Stack>
               <Typography variant='subtitle2' color='text.secondary'>
-                {subHeaderStartDate.isSame(subHeaderEndDate)
-                  ? 'For today'
-                  : `From ${subHeaderStartDate.format('MMMM DD, YYYY')} to ${subHeaderEndDate.format('MMMM DD, YYYY')}`}
+                {periodLabel}
               </Typography>
             </Stack>
           </Paper>
 
-          {/* General Ledger Data */}
-          <Paper>
-            <CustomTable
-              loading={isLedgerDataFetching}
-              columns={columns}
-              rows={ledgerData ?? []}
-              paginationModel={paginationModel}
-              onPaginationModelChange={setPaginationModel}
-              sortModel={sortModel}
-              onSortModelChange={setSortModel}
-            />
-          </Paper>
+          <LedgerAccountsTable
+            key={JSON.stringify([accountFilter, reportFilters])}
+            accounts={ledgerData}
+            loading={isLedgerDataFetching}
+            periodLabel={periodLabel}
+          />
         </>
       )}
 
-      {/* Transaction Vew Modal */}
-      <AccountTransactionsModal
-        open={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        account={accountToView}
-        startDate={subHeaderStartDate}
-        endDate={subHeaderEndDate}
-      />
+
     </>
   )
 }

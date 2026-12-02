@@ -31,10 +31,7 @@ import type {
   AccountPosting,
   AccountTreeNode
 } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
-import {
-  ACCOUNT_CATEGORY_FILTERS,
-  ACCOUNT_CORE_TYPE_ORDER
-} from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
+import { getAccountFilterQuery } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
 import {
   toDefaultValues,
   toPayload
@@ -168,8 +165,7 @@ export function AccountsPage() {
   const qDebounced = useDebouncedValue(q, 400)
 
   const [accountFilter, setAccountFilter] = useState<AccountFilter>('')
-  const type = ACCOUNT_CORE_TYPE_ORDER.find(coreType => coreType === accountFilter)
-  const category = ACCOUNT_CATEGORY_FILTERS.find(option => option.value === accountFilter)?.value
+  const accountFilterQuery = getAccountFilterQuery(accountFilter)
   const [status, setStatus] = useState<AccountStatus | ''>('')
   const [posting, setPosting] = useState<AccountPosting>()
   const [viewMode, setViewMode] = useState<'table' | 'tree'>('table')
@@ -180,8 +176,7 @@ export function AccountsPage() {
 
   const accounts = useAccountsQuery({
     q: qDebounced.toLowerCase(),
-    type,
-    category,
+    ...accountFilterQuery,
     status,
     is_posting: posting,
     page: paginationModel.page,
@@ -193,8 +188,7 @@ export function AccountsPage() {
   const accountsTree = useAccountsTreeQuery(
     {
       q: qDebounced.toLowerCase(),
-      type,
-      category,
+      ...accountFilterQuery,
       status,
       is_posting: posting
     },

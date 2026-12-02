@@ -7,12 +7,59 @@ import type { RankedAccount } from '../hooks/useDashboardData'
 type Props = { title: string; period: string; icon: string; rows?: RankedAccount[]; loading: boolean }
 
 const amount = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 })
+
+const sliceColors = [
+  '#008c95',
+  '#7773d4',
+  '#e99836',
+  '#487bc1',
+  '#d46581',
+  '#67923c',
+  '#ac65b0',
+  '#458a68',
+  '#bb794e',
+  '#71859c'
+]
 
 export function RankedAccounts({ title, period, icon, rows, loading }: Props) {
   const [expanded, setExpanded] = useState(false)
+  const accounts = rows ?? []
+  const total = accounts.reduce((sum, row) => sum + Number(row.amount), 0)
+  const visible = accounts.slice(0, expanded ? accounts.length : 3)
+
+  const slices = visible.map((row, index) => ({
+    id: row.id,
+    name: row.name,
+    value: Number(row.amount),
+    color: sliceColors[index]
+  }))
+
+  if (visible.length < accounts.length) {
+    const remaining = accounts.slice(visible.length)
+
+    slices.push({
+      id: 'other',
+      name: `Other ranked accounts (${remaining.length})`,
+      value: remaining.reduce((sum, row) => sum + Number(row.amount), 0),
+      color: '#8693a5'
+    })
+  }
+
+  let stop = 0
+
+  const gradient = slices
+    .map(({ value, color }) => {
+      const start = stop
+
+      stop += (value / total) * 100
+
+      return `${color} ${start}% ${stop}%`
+    })
+    .join(', ')
 
   return (
-    <Card variant='outlined' component='section' aria-label={title}>
+    <Card variant='outlined' component='section' aria-label={title} sx={{ height: '100%' }}>
       <CardContent>
         <Stack direction='row' gap={2.5} alignItems='center'>
           <Box component='i' aria-hidden='true' className={icon} sx={{ color: 'text.secondary', fontSize: 22 }} />
@@ -21,43 +68,72 @@ export function RankedAccounts({ title, period, icon, rows, loading }: Props) {
               {title}
             </Typography>
             <Typography variant='caption' color='text.secondary'>
-              By posted amount · {period}
+              Share of ranked amount · {period} to date
             </Typography>
           </div>
         </Stack>
         {loading ? (
           <Skeleton sx={{ mt: 2 }} />
-        ) : rows?.length ? (
-          <Box component='ol' sx={{ m: 0, mt: 2, p: 0, listStyle: 'none' }}>
-            {rows.slice(0, expanded ? 10 : 3).map((row, index) => (
+        ) : slices.length ? (
+          <Stack direction={{ xs: 'column', sm: 'row' }} gap={4} alignItems='center' sx={{ mt: 4 }}>
+            <Box
+              aria-hidden
+              sx={{
+                width: 112,
+                height: 112,
+                flexShrink: 0,
+                borderRadius: '50%',
+                display: 'grid',
+                placeItems: 'center',
+                background: slices.length === 1 ? slices[0].color : `conic-gradient(${gradient})`
+              }}
+            >
               <Stack
-                component='li'
-                key={row.id}
-                direction='row'
-                alignItems='baseline'
-                gap={2}
-                sx={{ py: 1.5, borderTop: 1, borderColor: 'divider' }}
+                alignItems='center'
+                justifyContent='center'
+                sx={{ width: 80, height: 80, borderRadius: '50%', bgcolor: 'background.paper' }}
               >
+                <Typography variant='h4'>{accounts.length}</Typography>
                 <Typography variant='caption' color='text.secondary'>
-                  {index + 1}
-                </Typography>
-                <Typography variant='body2' sx={{ flex: 1, overflowWrap: 'anywhere' }}>
-                  {row.name}
-                </Typography>
-                <Typography variant='body2' sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {amount.format(Number(row.amount))}
+                  {accounts.length === 1 ? 'account' : 'accounts'}
                 </Typography>
               </Stack>
-            ))}
-          </Box>
+            </Box>
+            <Box component='ul' sx={{ m: 0, p: 0, listStyle: 'none', flex: 1, minWidth: 0, alignSelf: 'stretch' }}>
+              {slices.map(row => (
+                <Stack
+                  component='li'
+                  key={row.id}
+                  direction='row'
+                  alignItems='baseline'
+                  gap={2}
+                  sx={{ py: 1.5, borderBottom: 1, borderColor: 'divider' }}
+                >
+                  <Box
+                    aria-hidden
+                    sx={{ width: 9, height: 9, borderRadius: '50%', flexShrink: 0, bgcolor: row.color }}
+                  />
+                  <Typography variant='body2' sx={{ flex: 1, overflowWrap: 'anywhere' }}>
+                    {row.name}
+                  </Typography>
+                  <Stack alignItems='flex-end' sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                    <Typography variant='body2'>{amount.format(row.value)}</Typography>
+                    <Typography variant='caption' color='text.secondary'>
+                      {percent.format(row.value / total)}
+                    </Typography>
+                  </Stack>
+                </Stack>
+              ))}
+            </Box>
+          </Stack>
         ) : (
           <Typography variant='body2' color='text.secondary' sx={{ mt: 2 }}>
             {rows ? 'No positive balances this month.' : 'Ranking unavailable.'}
           </Typography>
         )}
-        {rows && rows.length > 3 && (
+        {accounts.length > 3 && (
           <Button size='small' color='secondary' aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-            {expanded ? 'Show fewer' : `Show all ${rows.length}`}
+            {expanded ? 'Show fewer' : `Show all ${accounts.length}`}
           </Button>
         )}
       </CardContent>

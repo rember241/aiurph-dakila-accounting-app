@@ -9,7 +9,7 @@ import { FormControl, InputLabel, Select, Stack } from '@mui/material'
 import MenuItem from '@mui/material/MenuItem'
 
 import FilterTabs from '@components/app/FilterTabs'
-import CustomTextField from '@core/components/mui/TextField'
+import FilterSearchField from '@components/app/FilterSearchField'
 
 import type {
   FiscalYear,
@@ -85,20 +85,17 @@ function AccountingPeriodTableActions({
         justifyContent='space-between'
         alignItems={{ xs: 'stretch', md: 'center' }}
         gap={3}
-        sx={{ p: 5 }}
+        sx={{ p: { xs: 3, sm: 5 } }}
       >
-        <Stack direction='row' alignItems='center' spacing={2} sx={{ width: { xs: '100%', md: 400 } }}>
-          <i className='bx-search' aria-hidden='true' style={{ fontSize: 24 }} />
-          <CustomTextField
-            fullWidth
-            value={searchValue}
-            onChange={e => onSearchChange(e.target.value)}
-            placeholder={
-              viewMode === 'period' ? 'Search period, number, or fiscal year' : 'Search fiscal year code or name'
-            }
-            slotProps={{ htmlInput: { 'aria-label': viewMode === 'period' ? 'Search periods' : 'Search fiscal years' } }}
-          />
-        </Stack>
+        <FilterSearchField
+          label={viewMode === 'period' ? 'Search periods' : 'Search fiscal years'}
+          placeholder={
+            viewMode === 'period' ? 'Search period, number, or fiscal year' : 'Search fiscal year code or name'
+          }
+          value={searchValue}
+          onChange={onSearchChange}
+          sx={{ maxWidth: { md: 400 } }}
+        />
 
         {viewMode === 'period' ? (
           <FormControl sx={{ minWidth: { md: 260 } }} size='small'>

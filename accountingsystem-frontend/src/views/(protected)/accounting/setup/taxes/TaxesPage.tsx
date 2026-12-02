@@ -9,7 +9,6 @@ import type { GridPaginationModel, GridRowSelectionModel, GridSortModel } from '
 import { toast, ToastContainer } from 'react-toastify'
 
 import CustomPageHeader from '@components/app/CustomPageHeader'
-import TaxSearch from '@views/(protected)/accounting/setup/taxes/components/TaxSearch'
 import getTaxColumns from '@views/(protected)/accounting/setup/taxes/components/TaxColumns'
 import {
   useCreateTaxMutation,
@@ -28,6 +27,7 @@ import type {
   TaxSubmitValues
 } from '@/features/(protected)/accounting/setup/taxes/model/taxes.types'
 import FilterTabs, { ACTIVE_STATUS_FILTERS } from '@components/app/FilterTabs'
+import FilterSearchField from '@components/app/FilterSearchField'
 import PromptUserCard from '@components/app/Accounting/PromptUserCard'
 
 function TaxesPage() {
@@ -237,8 +237,14 @@ function TaxesPage() {
           options={ACTIVE_STATUS_FILTERS}
           disabled={filtersDisabled}
         />
-        <div className='p-5'>
-          <TaxSearch disabled={filtersDisabled} handleSearch={setSearchText} />
+        <div className='p-3 sm:p-5'>
+          <FilterSearchField
+            label='Search taxes'
+            placeholder='Search by tax name'
+            disabled={filtersDisabled}
+            value={searchText}
+            onChange={setSearchText}
+          />
         </div>
       </Paper>
 

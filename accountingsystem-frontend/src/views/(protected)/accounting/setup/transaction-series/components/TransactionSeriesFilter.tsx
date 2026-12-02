@@ -35,14 +35,13 @@ const resetIntervals = [
 
 function TransactionSeriesFilter({ setResetInterval, disabled }: Props) {
   return (
-    <FormControl fullWidth>
+    <FormControl fullWidth size='small' disabled={disabled}>
       <InputLabel id='reset-interval-label'>Reset Interval</InputLabel>
       <Select
         label='Reset Interval'
         defaultValue=''
         id='reset-interval'
         labelId='reset-interval-label'
-        disabled={disabled}
         onChange={event => setResetInterval(event.target.value as JournalNumberResetInterval | '')}
       >
         {resetIntervals.map(interval => (

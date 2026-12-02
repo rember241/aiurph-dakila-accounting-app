@@ -5,14 +5,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import {
+  Box,
   Button,
   Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
   DialogTitle,
-  Paper,
-  Stack
+  Paper
 } from '@mui/material'
 
 import type { GridPaginationModel, GridSortModel } from '@mui/x-data-grid'
@@ -20,8 +20,8 @@ import type { GridPaginationModel, GridSortModel } from '@mui/x-data-grid'
 import { toast, ToastContainer } from 'react-toastify'
 
 import CustomPageHeader from '@components/app/CustomPageHeader'
-import JournalEntrySearch from '@views/(protected)/accounting/transactions/journal-entries/components/JournalEntrySearch'
 import FilterTabs from '@components/app/FilterTabs'
+import FilterSearchField from '@components/app/FilterSearchField'
 import JournalEntryFilter from '@views/(protected)/accounting/transactions/journal-entries/components/JournalEntryFilter'
 import {
   useJournalEntriesQuery,
@@ -148,16 +148,26 @@ function JournalEntriesPage() {
           options={journalTypes}
           disabled={filtersDisabled}
         />
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3} sx={{ p: 5 }}>
-          <JournalEntrySearch
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'minmax(0, 1fr) minmax(160px, 220px)' },
+            gap: 3,
+            p: { xs: 3, sm: 5 }
+          }}
+        >
+          <FilterSearchField
+            label='Search journal entries'
+            placeholder='Journal number, reference, or note'
             disabled={filtersDisabled}
-            setSearchText={setSearchText}
+            value={searchText}
+            onChange={setSearchText}
           />
           <JournalEntryFilter
             setJournalStatus={setJournalStatus}
             disabled={filtersDisabled}
           />
-        </Stack>
+        </Box>
       </Paper>
 
       {journalEntries?.data?.data.length === 0 && !areFiltersApplied ? (

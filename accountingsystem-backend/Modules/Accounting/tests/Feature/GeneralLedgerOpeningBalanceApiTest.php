@@ -5,6 +5,7 @@ namespace Modules\Accounting\Tests\Feature;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
+use Modules\Accounting\Database\Seeders\GeneralLedgerDemoSeeder;
 use Modules\Accounting\Models\ChartOfAccounts\Account;
 use Modules\Accounting\Models\FundSources\FundSource;
 use Modules\Accounting\Models\JournalEntries\JournalEntry;
@@ -17,6 +18,50 @@ use Tests\TestCase;
 class GeneralLedgerOpeningBalanceApiTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_demo_seeder_creates_balanced_visible_activity_and_can_be_run_twice(): void
+    {
+        [$company, $headers] = $this->actingAsCompanyOwner();
+        $seeder = new GeneralLedgerDemoSeeder;
+        $seeder->run($company->slug);
+        $seeder->run($company->slug);
+
+        $this->assertDatabaseCount('journal_entries', 5);
+        $this->assertDatabaseCount('journal_items', 10);
+
+        $accountIds = Account::query()->forCompany($company->getKey())->pluck('id')->all();
+        $month = now($company->timezone);
+        $query = http_build_query([
+            'startDate' => $month->copy()->startOfMonth()->toDateString(),
+            'endDate' => $month->copy()->endOfMonth()->toDateString(),
+            'accountIds' => $accountIds,
+        ]);
+
+        $ledger = collect($this->withHeaders($headers)->getJson('/api/v1/general-ledger/accounts?'.$query)
+            ->assertOk()
+            ->assertJsonCount(6)
+            ->json())->keyBy('code');
+
+        $this->assertEquals($ledger->sum('debit'), $ledger->sum('credit'));
+        $this->assertCount(3, $ledger['GL-DEMO-BANK']['transactions']);
+        $this->assertCount(2, $ledger['GL-DEMO-CARD']['transactions']);
+        $this->assertCount(2, $ledger['GL-DEMO-CASH']['transactions']);
+        $this->assertNotEmpty($ledger['GL-DEMO-BANK']['transactions'][0]['lineId']);
+    }
+
+    public function test_demo_seeder_lists_valid_slugs_when_target_does_not_exist(): void
+    {
+        [$company] = $this->actingAsCompanyOwner();
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Available slugs: '.$company->slug.'.');
+
+        try {
+            (new GeneralLedgerDemoSeeder)->run('missing-demo-company');
+        } finally {
+            $this->assertDatabaseCount('journal_entries', 0);
+        }
+    }
 
     public function test_general_ledger_includes_inventory_opening_balance_for_default_stock_account(): void
     {

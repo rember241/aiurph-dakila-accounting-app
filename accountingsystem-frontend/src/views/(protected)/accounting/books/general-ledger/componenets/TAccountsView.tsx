@@ -1,119 +1,84 @@
-import { Divider, Stack, Typography } from '@mui/material'
-
-import type { Decimal as DecimalType } from 'decimal.js'
-
-import { default as DecimalClass } from 'decimal.js'
-
-import { currencyFormatter } from '@/utils/journal-entries/currencyFormatter'
+import { Box, Stack, Typography } from '@mui/material'
+import type { Decimal } from 'decimal.js'
 
 import type { AccountTransaction } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
+import { currencyFormatter } from '@/utils/journal-entries/currencyFormatter'
 
-// Props to pass into this functional component
-interface TAccountsViewProps {
-  totals: {
-    debit: DecimalType
-    credit: DecimalType
-  } // An object that contains the computed debits and credits
+type TAccountsViewProps = {
+  totals: { debit: Decimal; credit: Decimal }
   transactionData: AccountTransaction[]
 }
 
+const sides = [
+  { key: 'debit', title: 'Debit', totalLabel: 'Total debits' },
+  { key: 'credit', title: 'Credit', totalLabel: 'Total credits' }
+] as const
+
 function TAccountsView({ totals, transactionData }: TAccountsViewProps) {
   return (
-    <>
-      {/* Debit and Credit Header */}
-      <Stack sx={{ mb: 3 }} direction='row' alignItems='center'>
-        <Stack sx={{ flex: 1 }} alignItems='center'>
-          <Typography variant='subtitle1' fontWeight='bold'>
-            DEBIT
-          </Typography>
-        </Stack>
-        <Stack sx={{ flex: 1 }} alignItems='center'>
-          <Typography variant='subtitle1' fontWeight='bold'>
-            CREDIT
-          </Typography>
-        </Stack>
-      </Stack>
+    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+      {sides.map(({ key, title, totalLabel }) => {
+        const entries = transactionData.filter(transaction => transaction[key] !== 0)
 
-      <Divider />
-
-      {/* Transaction Amounts */}
-      <Stack gap={6} sx={{ my: 3, px: 3 }} direction='row' alignItems='center'>
-        {/* Debit Side */}
-        <Stack gap={3} sx={{ flex: 1 }} alignItems='center'>
-          {transactionData.map(transaction => (
-            <Stack
-              key={`${transaction.id}-debit`}
-              sx={{ width: '100%' }}
-              direction='row'
-              justifyContent='space-between'
+        return (
+          <Box
+            key={key}
+            component='section'
+            aria-label={title}
+            sx={{
+              display: 'grid',
+              gridTemplateRows: 'auto 1fr auto',
+              minWidth: 0,
+              '&:first-of-type': { borderInlineEnd: 1, borderColor: 'divider' }
+            }}
+          >
+            <Typography
+              component='h3'
+              variant='subtitle2'
+              sx={{ px: 3, py: 2, fontWeight: 700, bgcolor: 'action.hover', borderBottom: 1, borderColor: 'divider' }}
             >
-              {transaction.debit === 0 ? (
-                <br />
-              ) : (
-                <>
-                  <Typography variant='subtitle2'>
-                    {transaction.debit === 0
-                      ? ''
-                      : `(${transaction.journalNumber}) ${transaction.description.length ? transaction.description : '-'}`}
+              {title}
+            </Typography>
+            <Stack component='ul' sx={{ listStyle: 'none', p: 0, m: 0 }}>
+              {entries.length === 0 ? (
+                <Typography component='li' variant='body2' color='text.secondary' sx={{ p: 3 }}>
+                  No {key} entries
+                </Typography>
+              ) : entries.map(transaction => (
+                <Stack
+                  component='li'
+                  key={transaction.lineId ?? transaction.id}
+                  direction={{ xs: 'column', md: 'row' }}
+                  justifyContent='space-between'
+                  alignItems={{ md: 'flex-start' }}
+                  gap={1}
+                  sx={{ p: 3, '&:not(:last-of-type)': { borderBottom: 1, borderColor: 'divider' } }}
+                >
+                  <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                    <Typography variant='body2'>{transaction.description || '—'}</Typography>
+                    <Typography variant='caption' color='text.secondary'>{transaction.journalNumber}</Typography>
+                  </Box>
+                  <Typography variant='body2' sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                    {currencyFormatter.format(transaction[key])}
                   </Typography>
-                  <Typography variant='subtitle2'>
-                    {transaction.debit === 0
-                      ? ''
-                      : currencyFormatter.format(new DecimalClass(transaction.debit).toNumber())}
-                  </Typography>
-                </>
-              )}
+                </Stack>
+              ))}
             </Stack>
-          ))}
-        </Stack>
-
-        <Divider orientation='vertical' flexItem />
-
-        {/* Credit Side */}
-        <Stack gap={3} sx={{ flex: 1 }} alignItems='center'>
-          {transactionData.map(transaction => (
             <Stack
-              key={`${transaction.id}-credit`}
-              sx={{ width: '100%' }}
-              direction='row'
+              direction={{ xs: 'column', md: 'row' }}
               justifyContent='space-between'
+              gap={0.5}
+              sx={{ p: 3, bgcolor: 'action.selected', borderTop: 1, borderColor: 'divider' }}
             >
-              {transaction.credit === 0 ? (
-                <br />
-              ) : (
-                <>
-                  <Typography variant='subtitle2'>
-                    {transaction.credit === 0
-                      ? ''
-                      : `(${transaction.journalNumber}) ${transaction.description.length ? transaction.description : '-'}`}
-                  </Typography>
-                  <Typography variant='subtitle2'>
-                    {transaction.credit === 0
-                      ? ''
-                      : currencyFormatter.format(new DecimalClass(transaction.credit).toNumber())}
-                  </Typography>
-                </>
-              )}
+              <Typography variant='body2' fontWeight={700}>{totalLabel}</Typography>
+              <Typography variant='body2' sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                {currencyFormatter.format(totals[key].toNumber())}
+              </Typography>
             </Stack>
-          ))}
-        </Stack>
-      </Stack>
-
-      <Divider />
-
-      {/* Footer */}
-      <Stack sx={{ mt: 3, px: 3 }} direction='row' alignItems='center'>
-        <Stack sx={{ flex: 1, pr: 6 }} direction='row' alignItems='center' justifyContent='space-between'>
-          <Typography variant='subtitle2'>TOTAL DEBITS</Typography>
-          <Typography variant='subtitle2'>{currencyFormatter.format(totals.debit.toNumber())}</Typography>
-        </Stack>
-
-        <Stack sx={{ flex: 1, pl: 6 }} direction='row' alignItems='center' justifyContent='space-between'>
-          <Typography variant='subtitle2'>TOTAL CREDITS</Typography>
-          <Typography variant='subtitle2'>{currencyFormatter.format(totals.credit.toNumber())}</Typography>
-        </Stack>
-      </Stack>
-    </>
+          </Box>
+        )
+      })}
+    </Box>
   )
 }
 

@@ -1,44 +1,45 @@
 import Link from 'next/link'
 
-import Button from '@mui/material/Button'
-import Paper from '@mui/material/Paper'
-import Stack from '@mui/material/Stack'
+import Box from '@mui/material/Box'
+import Card from '@mui/material/Card'
+import CardActionArea from '@mui/material/CardActionArea'
+import Typography from '@mui/material/Typography'
 
 import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
 
 const actions = [
   {
-    label: 'New Journal Entry',
+    label: 'Record a journal entry',
     href: '/accounting/transactions/journal-entries/new',
     icon: 'bx-edit',
     abilities: [APP_ABILITIES.journalCreate]
   },
   {
-    label: 'Chart of Accounts',
+    label: 'Find an account',
     href: '/accounting/setup/accounts',
     icon: 'bx-list-ul',
     abilities: [APP_ABILITIES.accountingRead]
   },
   {
-    label: 'Trial Balance',
+    label: 'Compare debits and credits',
     href: '/accounting/reports/trial-balance',
     icon: 'bx-spreadsheet',
     abilities: [APP_ABILITIES.accountingRead]
   },
   {
-    label: 'Cash Flow',
+    label: 'Review cash flow',
     href: '/accounting/reports/cash-flow',
     icon: 'bx-trending-up',
     abilities: [APP_ABILITIES.accountingRead]
   },
   {
-    label: 'Fund Sources',
+    label: 'Look up fund sources',
     href: '/accounting/setup/fund-sources',
     icon: 'bx-wallet-alt',
     abilities: [APP_ABILITIES.accountingRead, APP_ABILITIES.journalRead]
   },
   {
-    label: 'Accounting Periods',
+    label: 'Check accounting periods',
     href: '/accounting/setup/periods',
     icon: 'bx-calendar',
     abilities: [APP_ABILITIES.periodRead]
@@ -51,22 +52,56 @@ export function DashboardQuickActions({ canAny }: { canAny: (abilities: readonly
   if (!visibleActions.length) return null
 
   return (
-    <Paper component='nav' aria-label='Quick actions' variant='outlined' sx={{ p: 1.5 }}>
-      <Stack direction='row' flexWrap='wrap' gap={1}>
-        {visibleActions.map(({ label, href, icon }) => (
-          <Button
-            key={href}
+    <Box
+      component='nav'
+      aria-labelledby='overview-quick-actions-title'
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: {
+          xs: 'repeat(2, minmax(0, 1fr))',
+          sm: 'repeat(3, minmax(0, 1fr))',
+          lg: 'repeat(6, minmax(0, 1fr))'
+        },
+        gap: { xs: 2, md: 3 }
+      }}
+    >
+      <Box sx={{ gridColumn: '1 / -1' }}>
+        <Typography id='overview-quick-actions-title' component='h2' variant='h5'>
+          Quick actions
+        </Typography>
+        <Typography variant='body2' color='text.secondary'>
+          Shortcuts for everyday bookkeeping and financial reviews.
+        </Typography>
+      </Box>
+      {visibleActions.map(({ label, href, icon }) => (
+        <Card
+          key={href}
+          variant='outlined'
+          sx={{ '&:focus-within': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 } }}
+        >
+          <CardActionArea
             component={Link}
             href={href}
-            size='small'
-            color={href.endsWith('/new') ? 'primary' : 'secondary'}
-            variant={href.endsWith('/new') ? 'tonal' : 'text'}
-            startIcon={<i className={icon} aria-hidden='true' />}
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+              gap: 2,
+              px: 2,
+              py: 3,
+              minHeight: 106,
+              height: '100%',
+              textAlign: 'center',
+              '&:hover': { bgcolor: 'action.hover' }
+            }}
           >
-            {label}
-          </Button>
-        ))}
-      </Stack>
-    </Paper>
+            <Box component='i' className={icon} aria-hidden='true' sx={{ fontSize: 38, color: 'primary.main' }} />
+            <Typography variant='subtitle2' component='span'>
+              {label}
+            </Typography>
+          </CardActionArea>
+        </Card>
+      ))}
+    </Box>
   )
 }

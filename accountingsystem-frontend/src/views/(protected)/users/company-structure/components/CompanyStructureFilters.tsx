@@ -6,7 +6,7 @@ import Paper from '@mui/material/Paper'
 import Select from '@mui/material/Select'
 import Stack from '@mui/material/Stack'
 
-import CustomTextField from '@core/components/mui/TextField'
+import FilterSearchField from '@components/app/FilterSearchField'
 
 import { getOrgUnitTypeLabel } from '@/features/(protected)/users/company-structure/model/company-structure.types'
 
@@ -37,14 +37,14 @@ function CompanyStructureFilters({
   return (
     <Paper sx={{ p: 4 }}>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} alignItems={{ xs: 'stretch', md: 'center' }}>
-        <CustomTextField
+        <FilterSearchField
+          label='Search company structure'
           value={searchValue}
-          onChange={event => onSearchChange(event.target.value)}
+          onChange={onSearchChange}
           placeholder='Search by name, code, location, or description'
-          fullWidth
         />
 
-        <FormControl sx={{ minWidth: { xs: '100%', md: 220 } }}>
+        <FormControl size='small' sx={{ minWidth: { xs: '100%', md: 220 } }}>
           <InputLabel id='org-unit-type-filter-label'>Type</InputLabel>
           <Select
             labelId='org-unit-type-filter-label'
@@ -61,7 +61,7 @@ function CompanyStructureFilters({
           </Select>
         </FormControl>
 
-        <FormControl sx={{ minWidth: { xs: '100%', md: 200 } }}>
+        <FormControl size='small' sx={{ minWidth: { xs: '100%', md: 200 } }}>
           <InputLabel id='org-unit-status-filter-label'>Status</InputLabel>
           <Select
             labelId='org-unit-status-filter-label'

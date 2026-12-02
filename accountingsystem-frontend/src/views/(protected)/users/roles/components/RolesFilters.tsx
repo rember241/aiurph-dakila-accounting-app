@@ -5,10 +5,9 @@ import FormControl from '@mui/material/FormControl'
 import InputLabel from '@mui/material/InputLabel'
 import Select from '@mui/material/Select'
 import MenuItem from '@mui/material/MenuItem'
-import Box from '@mui/material/Box'
 
 import FilterTabs from '@components/app/FilterTabs'
-import CustomTextField from '@core/components/mui/TextField'
+import FilterSearchField from '@components/app/FilterSearchField'
 
 import type {
   RoleAccessLevel,
@@ -56,17 +55,14 @@ function RolesFilters({
       <FilterTabs label='Role status' value={statusValue} onChange={onStatusChange} options={roleStatuses} />
       <Stack spacing={3} sx={{ p: 5 }}>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ xs: 'stretch', md: 'center' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: 1 }}>
-            <i className='bx bx-search' style={{ fontSize: 22 }} />
-            <CustomTextField
-              fullWidth
-              value={searchValue}
-              onChange={event => onSearchChange(event.target.value)}
-              placeholder='Search by role name, key, or org unit'
-            />
-          </Box>
+          <FilterSearchField
+            label='Search roles'
+            placeholder='Search by role name, key, or org unit'
+            value={searchValue}
+            onChange={onSearchChange}
+          />
 
-          <Stack direction='row' spacing={1.5} justifyContent={{ xs: 'flex-end', md: 'flex-start' }}>
+          <Stack direction='row' spacing={1.5} justifyContent={{ xs: 'flex-end', md: 'flex-start' }} sx={{ flexShrink: 0 }}>
             <Button
               variant='outlined'
               color='secondary'

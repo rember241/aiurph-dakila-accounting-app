@@ -152,6 +152,7 @@ class GeneralLedgerController extends Controller
             ->whereBetween('journal_entries.entry_date', [$startDate, $endDate])
             ->select(
                 'journal_entries.id',
+                'journal_items.id as line_id',
                 'journal_entries.entry_date',
                 'journal_entries.prefix',
                 'journal_entries.entry_number',
@@ -161,6 +162,7 @@ class GeneralLedgerController extends Controller
             )
             ->orderBy('journal_entries.entry_date')
             ->orderBy('journal_entries.created_at')
+            ->orderBy('journal_items.id')
             ->get();
     }
 
@@ -181,6 +183,7 @@ class GeneralLedgerController extends Controller
 
             return [
                 'id' => $transaction->id,
+                'lineId' => $transaction->line_id,
                 'date' => $transaction->entry_date,
                 'journalNumber' => $transaction->prefix . '-' . str_pad($transaction->entry_number, 4, '0', STR_PAD_LEFT),
                 'description' => $transaction->description ?? '',

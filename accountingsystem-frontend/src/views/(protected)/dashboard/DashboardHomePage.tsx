@@ -15,7 +15,6 @@ import { RankedAccounts } from './components/RankedAccounts'
 import { DashboardChart } from './components/DashboardChart'
 import { DashboardKpiCard } from './components/DashboardKpiCard'
 import { DashboardQuickActions } from './components/DashboardQuickActions'
-import { ChartLegend } from './components/ChartLegend'
 import { useDashboardData } from './hooks/useDashboardData'
 import type { DashboardMonth } from './hooks/useDashboardData'
 
@@ -30,10 +29,17 @@ export function DashboardHomePage() {
   const { metrics, today, canAny } = useDashboardData()
   const months = metrics.data?.months ?? []
   const current = months.at(-1)
+  const previous = months.at(-2)
+
+  const cashChange =
+    current?.cashBalance != null && previous?.cashBalance != null
+      ? Number(current.cashBalance) - Number(previous.cashBalance)
+      : null
+
   const labels = months.map(({ month }) => format(parseISO(`${month}-01`), 'MMM yy'))
   const monthLabel = format(today, 'MMMM yyyy')
   const dateLabel = format(today, 'MMM d, yyyy')
-  const chartState = { labels, loading: metrics.isPending }
+  const chartState = { labels, loading: metrics.isPending, asOf: dateLabel }
 
   const trend = (key: Exclude<keyof DashboardMonth, 'month'>) =>
     months.map(month => (month[key] === null ? null : Number(month[key])))
@@ -73,26 +79,32 @@ export function DashboardHomePage() {
       <Grid container spacing={4}>
         <Grid size={{ xs: 12, lg: 5 }}>
           <DashboardChart
-            featured
+            icon='bx-wallet'
             title='Cash balance'
-            subtitle={`Cash and bank accounts as of ${dateLabel}`}
+            subtitle={`Cash and bank accounts · ${monthLabel}`}
             type='area'
-            series={[{ name: 'Cash balance', tone: 'primary', data: trend('cashBalance') }]}
+            series={[{ name: 'Cash balance', tone: 'info', data: trend('cashBalance') }]}
             emptyMessage={
               metrics.isError ? 'Cash balance unavailable.' : 'No cash or bank accounts are classified in the ledger.'
             }
             {...chartState}
           >
-            <Typography variant='h2' component='p' sx={{ mb: 2, overflowWrap: 'anywhere' }}>
-              {amount(current?.cashBalance)}
-            </Typography>
+            {cashChange != null && previous && (
+              <Typography variant='body2' color='text.secondary'>
+                {cashChange === 0
+                  ? 'Unchanged'
+                  : `${cashChange > 0 ? 'Up' : 'Down'} ${amounts.format(Math.abs(cashChange))}`}{' '}
+                since the {format(parseISO(`${previous.month}-01`), 'MMMM')} close
+              </Typography>
+            )}
           </DashboardChart>
         </Grid>
 
         <Grid size={{ xs: 12, lg: 7 }}>
           <DashboardChart
+            icon='bx-bar-chart-alt-2'
             title='Income and expenses'
-            subtitle='Monthly totals · Last six months'
+            subtitle='Monthly activity · Current month to date'
             type='bar'
             series={[
               { name: 'Income', tone: 'success', data: trend('totalIncome') },
@@ -156,8 +168,9 @@ export function DashboardHomePage() {
 
         <Grid size={{ xs: 12, lg: 5 }}>
           <DashboardChart
+            icon='bx-line-chart'
             title='Net profit trend'
-            subtitle='Income less expenses · Last six months'
+            subtitle='Income less expenses · Current month to date'
             type='area'
             series={[{ name: 'Net profit', tone: 'primary', data: trend('netProfit') }]}
             emptyMessage='Net profit history unavailable.'
@@ -167,12 +180,13 @@ export function DashboardHomePage() {
 
         <Grid size={{ xs: 12, lg: 7 }}>
           <DashboardChart
+            icon='bx-transfer'
             title='Receivables and payables'
             subtitle='Balances at the end of each month · Current month to date'
             type='bar'
             series={[
               { name: 'Receivables', tone: 'info', data: trend('receivables') },
-              { name: 'Payables', tone: 'warning', data: trend('payables') }
+              { name: 'Payables', tone: 'error', data: trend('payables') }
             ]}
             emptyMessage={
               metrics.isError
@@ -180,14 +194,7 @@ export function DashboardHomePage() {
                 : 'No receivable or payable accounts are classified in the ledger.'
             }
             {...chartState}
-          >
-            <ChartLegend
-              items={[
-                { label: 'Accounts receivable', value: amount(current?.receivables), tone: 'info' },
-                { label: 'Accounts payable', value: amount(current?.payables), tone: 'warning' }
-              ]}
-            />
-          </DashboardChart>
+          />
         </Grid>
       </Grid>
     </Stack>

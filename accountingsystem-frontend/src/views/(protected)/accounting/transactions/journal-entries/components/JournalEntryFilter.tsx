@@ -31,14 +31,13 @@ const journalStatuses = [
 
 function JournalEntryFilter({ setJournalStatus, disabled }: Props) {
   return (
-    <FormControl fullWidth>
+    <FormControl fullWidth size='small' disabled={disabled}>
       <InputLabel id='journal-status-label'>Status</InputLabel>
       <Select
         label='Status'
         defaultValue=''
         id='journal-status'
         labelId='journal-status-label'
-        disabled={disabled}
         onChange={event => setJournalStatus(event.target.value as JournalEntryStatus | '')}
       >
         {journalStatuses.map(status => (

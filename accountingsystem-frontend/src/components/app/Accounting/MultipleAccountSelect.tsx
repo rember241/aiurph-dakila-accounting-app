@@ -1,5 +1,3 @@
-import type { Dispatch, SetStateAction } from 'react'
-
 import { Autocomplete, Checkbox, Chip, darken, lighten, styled, TextField } from '@mui/material'
 
 import type { AccountGroup } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
@@ -10,7 +8,7 @@ interface SelectProps {
   disabled: boolean
   accounts: AccountGroup[]
   selectedAccounts: string[]
-  setSelectedAccounts: Dispatch<SetStateAction<string[]>>
+  setSelectedAccounts: (accountIds: string[]) => void
 }
 
 function MultipleAccountSelect({

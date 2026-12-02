@@ -26,8 +26,8 @@ import type {
   ModifiedFundSource
 } from '@/features/(protected)/accounting/setup/fund-sources/model/fund-sources.types'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
-import FundSourceSearch from '@views/(protected)/accounting/setup/fund-sources/components/FundSourceSearch'
 import FilterTabs, { ACTIVE_STATUS_FILTERS } from '@components/app/FilterTabs'
+import FilterSearchField from '@components/app/FilterSearchField'
 import PromptUserCard from '@components/app/Accounting/PromptUserCard'
 
 function FundSourcesPage() {
@@ -226,10 +226,13 @@ function FundSourcesPage() {
           options={ACTIVE_STATUS_FILTERS}
           disabled={filtersDisabled}
         />
-        <div className='p-5'>
-          <FundSourceSearch
+        <div className='p-3 sm:p-5'>
+          <FilterSearchField
+            label='Search fund sources'
+            placeholder='Search by fund source name'
             disabled={filtersDisabled}
-            setSearchText={setSearchText}
+            value={searchText}
+            onChange={setSearchText}
           />
         </div>
       </Paper>

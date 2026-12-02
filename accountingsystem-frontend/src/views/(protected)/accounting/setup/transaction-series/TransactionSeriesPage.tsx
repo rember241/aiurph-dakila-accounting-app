@@ -2,16 +2,16 @@
 
 import { useEffect, useMemo, useState } from 'react'
 
-import { Button, Paper, Stack } from '@mui/material'
+import { Box, Button, Paper } from '@mui/material'
 
 import { toast, ToastContainer } from 'react-toastify'
 
 import type { GridPaginationModel, GridSortModel } from '@mui/x-data-grid'
 
 import CustomPageHeader from '@components/app/CustomPageHeader'
-import TransactionSeriesSearch from '@views/(protected)/accounting/setup/transaction-series/components/TransactionSeriesSearch'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import FilterTabs, { ACTIVE_STATUS_FILTERS } from '@components/app/FilterTabs'
+import FilterSearchField from '@components/app/FilterSearchField'
 import TransactionSeriesFilter from '@views/(protected)/accounting/setup/transaction-series/components/TransactionSeriesFilter'
 import type {
   JournalNumberColumn,
@@ -241,16 +241,26 @@ function TransactionSeriesPage() {
           options={ACTIVE_STATUS_FILTERS}
           disabled={filtersDisabled}
         />
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3} sx={{ p: 5 }}>
-          <TransactionSeriesSearch
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'minmax(0, 1fr) minmax(160px, 220px)' },
+            gap: 3,
+            p: { xs: 3, sm: 5 }
+          }}
+        >
+          <FilterSearchField
+            label='Search transaction series'
+            placeholder='Series name or prefix'
             disabled={filtersDisabled}
-            setSearchText={setSearchText}
+            value={searchText}
+            onChange={setSearchText}
           />
           <TransactionSeriesFilter
             disabled={filtersDisabled}
             setResetInterval={setResetInterval}
           />
-        </Stack>
+        </Box>
       </Paper>
 
       {journalNumbers?.data?.data?.length === 0 && !areFiltersApplied ? (
