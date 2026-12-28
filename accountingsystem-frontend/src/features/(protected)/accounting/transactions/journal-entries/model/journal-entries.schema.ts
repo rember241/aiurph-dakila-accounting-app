@@ -38,7 +38,7 @@ export const journalRow = journalReview.extend({
     taxName: z.string().nullish(),
     taxRate: z.number().nullish(),
     description: z.string().nullish(),
-    isGeneratedInputVat: z.boolean()
+    isGeneratedInputVat: z.boolean().nullable()
   }))
 })
   .refine(row => (row.date === null) === (row.dateReviewRequired === true))

@@ -1,6 +1,7 @@
 // Next Imports
-import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
+
+import type { Metadata } from 'next'
 
 // Component Imports
 import Login from '@views/auth/Login'

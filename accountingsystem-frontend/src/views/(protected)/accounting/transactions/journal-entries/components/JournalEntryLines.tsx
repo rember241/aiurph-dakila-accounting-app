@@ -76,6 +76,7 @@ export default function JournalEntryLines({ entry }: { entry: Ledger }) {
                 <TableCell component='th' scope='row'>
                   {item.accountCode} · {item.accountName}
                   {item.isGeneratedInputVat && <Typography variant='body2'>Generated input VAT</Typography>}
+                  {item.isGeneratedInputVat === null && <Typography variant='body2'>Line origin unknown</Typography>}
                 </TableCell>
                 <TableCell>{item.description || '—'}</TableCell>
                 <TableCell>{journalTaxLabel(item.taxName, item.taxRate)}</TableCell>

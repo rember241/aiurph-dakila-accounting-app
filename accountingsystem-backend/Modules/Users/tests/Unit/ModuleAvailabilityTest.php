@@ -18,6 +18,6 @@ final class ModuleAvailabilityTest extends TestCase
             self::assertFalse(ModuleAvailability::isEnabled($module));
         }
         self::assertSame(['customers', 'sales', 'expenses', 'inventory', 'users', 'dashboard_reports', 'org_units', 'settings'], ModuleAvailability::disabledModules());
-        self::assertFalse(config('module_availability.cheque_disbursements_enabled'));
+        self::assertFalse(config()->has('module_availability.cheque_disbursements_enabled'));
     }
 }

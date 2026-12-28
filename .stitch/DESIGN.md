@@ -37,6 +37,8 @@ Use the existing local Satoshi sans serif and system fallbacks. Headings H1–H6
 
 ## 4. Components and states
 
+**Company Settings** lives under Administration. Show the current company name, display name, email, phone, address and read-only time zone. Use visible labels and the existing MUI field styles. Keep the form in one column on phones. Show Save changes and Cancel only for owners. Explain read-only access, preserve input on recoverable errors, and require a reload when another edit has superseded the form. Announce validation and save results to keyboard and screen-reader users.
+
 - Use contained buttons for the primary command, outlines for secondary actions and compact Boxicons with descriptive names and focusable tooltips in registers. Keep hover, focus, busy and disabled states distinct. Reuse MUI's transitions.
 - Use theme paper, restrained shadows and 6 px corners for registers and forms. A named drawer contains editing or activity. A dialog confirms a destructive action or shows a fund breakdown. State what remains in progress when dismissal is possible.
 - Keep labels visible on inputs. Show validation beside the affected field or in a form alert. Show saved values as wrapping text for read-only users.

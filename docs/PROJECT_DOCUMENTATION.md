@@ -4,13 +4,13 @@ For installation, prerequisites, and local startup commands, use the [README](..
 
 ## Product scope
 
-The application includes an accounting dashboard, chart of accounts, journal entries, general ledger, financial reports, fund accounting, accounting defaults, fiscal periods and company-scoped roles. Roles & Permissions is the only administration page. See [Architecture](Architecture.md) and [Development](Development.md) for current controls and verification.
+The application includes an accounting dashboard, chart of accounts, journal entries, general ledger, financial reports, fund accounting, taxes, numbering and fiscal periods. Administration includes Roles & Permissions and Company Settings. See [Architecture](Architecture.md) and [Development](Development.md) for current controls and verification.
 
 `accountingsystem-backend/modules_statuses.json` loads `IdentityAccess`, `Accounting`, and `Users`. The Users module supplies company context, onboarding, and role infrastructure; it does not expose the former user-management workspace in this edition.
 
 `accountingsystem-backend/config/module_availability.php` controls effective feature access. The `free_accounting` profile enables `identityaccess`, `accounting`, `journal`, `period`, and `roles`. Dashboard data requires `accounting.read`; the legacy `dashboard_reports` permission is not a separate entitlement in this edition.
 
-Sales, Customers, Inventory, and Expenses are disabled. Their frontend pages, feature implementations, and print pages have been removed. Shared backend models and historical migrations remain because journal voiding and legacy ledger balances still reference them. Do not delete those dependencies or their tables without a separate data migration and accounting reconciliation.
+Free excludes Sales, Customers, Inventory, Expenses, Accounting Defaults, cheque processing and expanded user and organization management. The accounting module checks archived records directly when present. Preserve historical tables and references during upgrades.
 
 ## Structure and conventions
 
@@ -65,7 +65,7 @@ The dashboard also supports `summaryOnly=1` for the monthly overview, trends and
 
 Account codes and system-account flags are backend-controlled. When creating accounts, select a compatible core type, account type, and detail type. Do not submit generated codes or attempt to edit locked system accounts. Existing accounting validation and posting rules remain in the module's request and service classes.
 
-Report pages may read company metadata through `GET /api/v1/settings/company` with `accounting.read` for report headers. This does not enable company settings editing or bring back its settings page.
+Accounting readers can view the company profile under **Administration → Company Settings** (`/company/settings`). Only the current owner can save changes. The profile uses `GET /api/v1/settings/company`. Report headers use the authenticated company's name. See the [PATCH contract](Architecture.md#current-company) for scope checks and versioning.
 
 ## API discovery
 
@@ -98,7 +98,7 @@ pnpm exec tsx --test tests/auth/session-recovery.test.ts
 pnpm build
 ```
 
-The full backend suite remains available with `php artisan test`. Some legacy tests target disabled ERP workflows; interpret those against the current feature profile. Focused checks are not a claim that the entire legacy suite passes.
+Run the full Free backend suite with `php artisan test` on each disposable database. Include the archived-reference tests even on a fresh install: they recreate the relevant older columns and tables within test fixtures.
 
 For a browser smoke test, start both servers, sign in, open the dashboard and accounting reports, then verify Roles & Permissions with an authorized user. Confirm removed URLs cannot open their former workspaces. Check report amounts against posted journals, including an empty company and a user with restricted access.
 

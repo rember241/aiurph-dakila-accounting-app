@@ -17,7 +17,7 @@ Use the [local setup](../README.md#local-setup) on a private development machine
 
    Any result needs an accountant's review. The migration stops before creating the index. Preserve journal links; never merge or delete funds to silence an upgrade error.
 3. In `accountingsystem-backend`, verify the target connection with `php artisan migrate:status`. Run `php artisan migrate` on the rehearsal copy. Four migrations enforce fund names, add nullable journal VAT provenance, create encrypted command receipts and add a manual input VAT designation that defaults to false. Never run demo seeders on an existing database.
-4. Compare the original records and balances, verify access and run the checks below. Review **Accounting Defaults** in each company. Assignments now come from the company's own fields. The upgrade leaves the legacy shared row alone because it cannot establish which company owns an assignment.
+4. Compare the original records and balances, verify access and run the checks below. Check the stored company mappings, archived source links, journals, journal lines, fund totals and audits before and after. A current Free installation can have no pending migrations. Earlier migration identifiers may remain in the database for removed features. Leave them and the associated data intact. Never run `migrate:fresh`, rollback an older batch or drop tables to match a fresh installation.
 5. A repeat migration should have no work. Rollback guards protect used receipts and tax evidence. For a failed rehearsal, restore the isolated backup before retrying.
 
 ## Backend checks
@@ -27,13 +27,13 @@ Run in `accountingsystem-backend` with a **disposable testing database**. Check 
 ```sh
 php artisan route:list --path=api/v1
 php vendor/bin/phpunit --filter 'FreeAccountingBoundaryTest|FundSourcesApiTest|FundSourceActivityApiTest|FundOverviewApiTest|CashFlowApiTest'
-php vendor/bin/phpunit --filter '/^(?!.*::test_full_erp_accounting_cycle)(Modules\\(Accounting|IdentityAccess)\\|Tests\\|Modules\\Users\\Tests\\.*(?:CompanySetup|CurrentTenantAccess|TenantRequestContract|ModuleAvailability|UserOnboardingStatus|TenantApi|CompanyApi))/'
-php vendor/bin/phpunit
+php -d memory_limit=512M vendor/bin/phpunit --filter 'SettingsApiTest|CurrentTenantAccessApiTest|CompanySetupApiTest|JournalEntriesApiTest'
+php -d memory_limit=512M vendor/bin/phpunit
 ```
 
-The middle filter covers Accounting, IdentityAccess, application tests and relevant company contracts. Run on SQLite in memory and on a separate disposable PostgreSQL database ending in `_test`. The five PostgreSQL journal concurrency checks use temporary schemas and independent connections. The fiscal year seeder test skips where `FiscalYearPeriodSeeder` is absent.
+Run on SQLite in memory and on a separate disposable PostgreSQL database ending in `_test`. Use the test origins from `.env.example` (including `127.0.0.1:3001`) even if a development server uses another port. The five PostgreSQL journal concurrency checks use temporary schemas and independent connections. The fiscal year seeder test skips where `FiscalYearPeriodSeeder` is absent.
 
-The last command also exercises disabled business modules, expanded administration and a full ERP cycle. Compare failures by test name against the same Free base and database engine. Keep these tests intact. Investigate new failures before proceeding.
+The full suite covers all three Free modules. Exercise both onboarding chart choices. Assert that brand-new databases have no accounting assignments, cheque tables or business workflow tables. On a disposable older schema, verify that saved assignments still prevent deletion or conflicting VAT use, and that an owner profile edit leaves them intact. If totals or links differ, stop and restore the rehearsal backup before investigating.
 
 ## Frontend checks
 
@@ -47,6 +47,6 @@ npm run lint
 npm run build
 ```
 
-Test the production build against a separate synthetic database. Check sign-in, dashboard, a saved and reloaded default, account-to-ledger navigation, numbered register pages and keyboard actions. Compare [the two-fund example](Architecture.md#reading-and-reconciling-funds) in the screen, CSV and print output. Confirm search and an open detail dialog do not narrow printed totals. Change a fund from a second tab and verify a stale download is rejected. Repeat at phone width with accounting-only and journal-only readers. Check that restricted actions and Paid workflows remain unavailable.
+Test the production build against a separate synthetic database. Check sign-in, dashboard, a saved and reloaded company name, account-to-ledger navigation, numbered register pages and keyboard actions. Compare [the two-fund example](Architecture.md#reading-and-reconciling-funds) in the screen, CSV and print output. Confirm search and an open detail dialog do not narrow printed totals. Change a fund from a second tab and verify a stale download is rejected. Repeat at phone width with accounting-only and journal-only readers. Check that restricted actions and Paid workflows remain unavailable.
 
 For session recovery see [authentication recovery](AUTHENTICATION_RECOVERY.md). After a network failure, check the journal register before making a new submission. Reuse the same transaction key only for an unchanged retry.

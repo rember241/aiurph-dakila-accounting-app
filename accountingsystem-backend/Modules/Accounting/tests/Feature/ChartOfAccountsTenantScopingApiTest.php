@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
 use Modules\Accounting\Database\Seeders\CoaAccountTypeSeeder;
 use Modules\Accounting\Database\Seeders\CoaDetailTypeSeeder;
@@ -526,6 +527,7 @@ class ChartOfAccountsTenantScopingApiTest extends TestCase
             'is_system' => false,
         ]);
 
+        Schema::table('tenants', fn ($table) => $table->uuid('default_accounts_receivable_account_id')->nullable());
         $tenant->forceFill([
             'default_accounts_receivable_account_id' => $account->getKey(),
         ])->save();
@@ -535,7 +537,7 @@ class ChartOfAccountsTenantScopingApiTest extends TestCase
             ->assertStatus(409)
             ->assertJsonPath(
                 'message',
-                'Account is assigned in company default posting settings. Change the default account first before deleting it.'
+                'This account is referenced by archived records and cannot be deleted.'
             );
 
         $this->assertDatabaseHas('accounts', [

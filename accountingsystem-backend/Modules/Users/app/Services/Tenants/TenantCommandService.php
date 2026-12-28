@@ -10,10 +10,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Modules\Users\DTO\Tenants\CreateTenantData;
-use Modules\Users\DTO\Tenants\CreateTenantOptions;
 use Modules\Users\Models\Role;
 use Modules\Users\Models\Tenant;
-use Modules\Users\Models\TenantDatabase;
 use Modules\Users\Models\TenantMembership;
 use Modules\Users\Services\Roles\RoleCommandService;
 use Throwable;
@@ -26,8 +24,7 @@ class TenantCommandService
     public function __construct(
         private readonly AuditLogService $auditLogService,
         private readonly RoleCommandService $roleCommandService,
-        private readonly TenantDatabaseProvisioningService $tenantDatabaseProvisioningService,
-        private readonly \Modules\Users\Services\Users\UserCompanyAssignmentService $userCompanyAssignmentService
+        private readonly InitialTenantEligibilityService $eligibility,
     )
     {
     }
@@ -40,17 +37,16 @@ class TenantCommandService
      *
      * @throws Throwable
      */
-    public function create(CreateTenantData $data, ?CreateTenantOptions $options = null): Tenant
+    public function create(CreateTenantData $data): Tenant
     {
-        $options ??= CreateTenantOptions::defaults();
-
         try {
-            return DB::transaction(function () use ($data, $options) {
-                $owner = User::query()->findOrFail($data->ownerUserId);
+            return DB::transaction(function () use ($data) {
+                $owner = User::query()->lockForUpdate()->findOrFail($data->ownerUserId);
+                $this->eligibility->ensureCanCreateInitialTenant($owner);
 
                 $tenant = $this->createTenantRecord($data, $owner);
-                $this->userCompanyAssignmentService->assignUserToCompany($owner, (string) $tenant->getKey());
-                $tenantDatabase = $this->createProvisioningRecordIfRequested($tenant, $options);
+                $owner->company_id = $tenant->getKey();
+                $owner->save();
                 $ownerMembership = $this->createOwnerMembership($tenant, $owner);
                 $defaultRoles = $this->bootstrapDefaultTenantRoles($tenant);
 
@@ -60,7 +56,7 @@ class TenantCommandService
 
                 $fresh = $this->loadTenantForResponse($tenant, $owner);
 
-                $this->recordTenantCreatedAudit($tenant, $tenantDatabase, $ownerMembership, $defaultRoles);
+                $this->recordTenantCreatedAudit($tenant, $ownerMembership, $defaultRoles);
                 $this->recordMembershipCreatedAudit($tenant, $ownerMembership, $adminRole);
                 $this->recordOwnerRoleAssignmentAudit($tenant, $ownerMembership, $adminRole);
 
@@ -182,23 +178,10 @@ class TenantCommandService
     }
 
     /**
-     * Create the async-ready tenant database provisioning record when requested.
-     */
-    private function createProvisioningRecordIfRequested(Tenant $tenant, CreateTenantOptions $options): ?TenantDatabase
-    {
-        if (!$options->createProvisioningRecord) {
-            return null;
-        }
-
-        return $this->tenantDatabaseProvisioningService->createProvisioningRecord($tenant);
-    }
-
-    /**
      * Record the tenant creation audit trail.
      */
     private function recordTenantCreatedAudit(
         Tenant $tenant,
-        ?TenantDatabase $tenantDatabase,
         TenantMembership $membership,
         Collection $roles
     ): void
@@ -217,9 +200,6 @@ class TenantCommandService
                 'status' => (string)$tenant->status,
                 'timezone' => (string)$tenant->timezone,
                 'owner_user_id' => (string)$tenant->owner_user_id,
-                'tenant_database_provisioning_requested' => $tenantDatabase instanceof TenantDatabase,
-                'tenant_database_id' => $tenantDatabase instanceof TenantDatabase ? (string)$tenantDatabase->getKey() : null,
-                'tenant_database_status' => $tenantDatabase instanceof TenantDatabase ? (string)$tenantDatabase->status : null,
                 'owner_membership_id' => (string)$membership->getKey(),
                 'owner_role_id' => $ownerRole instanceof Role ? (string)$ownerRole->getKey() : null,
                 'owner_role_key' => 'admin',
@@ -299,14 +279,9 @@ class TenantCommandService
                 'permission_scope' => 'global',
                 'module_permissions' => [
                     'accounting' => ['read', 'create', 'write', 'delete'],
-                    'customers' => ['read', 'create', 'write', 'delete'],
-                    'inventory' => ['read', 'create', 'write', 'delete'],
-                    'sales' => ['read', 'create', 'write', 'delete'],
                     'period' => ['read', 'create', 'write', 'delete'],
                     'journal' => ['read', 'create', 'write', 'delete'],
-                    'users' => ['read', 'create', 'write', 'delete'],
                     'roles' => ['read', 'create', 'write', 'delete'],
-                    'org_units' => ['read', 'create', 'write', 'delete'],
                 ],
                 'description' => 'Full access to the tenant workspace.',
             ],
@@ -318,12 +293,8 @@ class TenantCommandService
                 'permission_scope' => 'global',
                 'module_permissions' => [
                     'accounting' => ['read', 'write'],
-                    'customers' => ['read', 'write'],
-                    'inventory' => ['read'],
-                    'sales' => ['read'],
                     'period' => ['read'],
                     'journal' => ['read', 'write'],
-                    'org_units' => ['read'],
                 ],
                 'description' => 'Can manage accounting records and post journal entries.',
             ],
@@ -335,12 +306,8 @@ class TenantCommandService
                 'permission_scope' => 'global',
                 'module_permissions' => [
                     'accounting' => ['read'],
-                    'customers' => ['read'],
-                    'inventory' => ['read'],
-                    'sales' => ['read'],
                     'period' => ['read'],
                     'journal' => ['read'],
-                    'org_units' => ['read'],
                 ],
                 'description' => 'Read-only access for reporting and review.',
             ],

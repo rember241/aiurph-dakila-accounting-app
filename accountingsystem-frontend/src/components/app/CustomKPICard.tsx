@@ -6,7 +6,6 @@ import Skeleton from '@mui/material/Skeleton'
 import Chip from '@mui/material/Chip'
 
 import type { OverridableStringUnion } from '@mui/types'
-import Divider from '@mui/material/Divider'
 import Box from '@mui/material/Box'
 
 type KPICardProps = {

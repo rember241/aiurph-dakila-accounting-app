@@ -9,11 +9,8 @@ function clearTenantScopedQueries(queryClient: QueryClient) {
   queryClient.removeQueries({ queryKey: ['period-management'] })
   queryClient.removeQueries({ queryKey: ['accounts'] })
   queryClient.removeQueries({ queryKey: ['journalEntries'] })
-  queryClient.removeQueries({ queryKey: ['inventory-items'] })
-  queryClient.removeQueries({ queryKey: ['customers'] })
-  queryClient.removeQueries({ queryKey: ['sales-invoices'] })
+  queryClient.removeQueries({ queryKey: ['company-settings'] })
   queryClient.removeQueries({ queryKey: ['roles'] })
-  queryClient.removeQueries({ queryKey: ['users'] })
 }
 
 export function useCompleteCompanyOnboardingMutation() {
@@ -37,8 +34,6 @@ export function useCompleteCompanyOnboardingMutation() {
         }
       })
       qc.invalidateQueries({ queryKey: ['auth', 'me'] })
-      qc.invalidateQueries({ queryKey: ['tenants'] })
-      qc.invalidateQueries({ queryKey: ['tenants', 'current'] })
       qc.invalidateQueries({ queryKey: ['auth', 'tenant-access'] })
       qc.invalidateQueries({ queryKey: ['period-management', 'fiscal-years'] })
       qc.invalidateQueries({ queryKey: ['period-management', 'periods'] })

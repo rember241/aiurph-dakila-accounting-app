@@ -28,7 +28,7 @@ function periodLabel(start: string, end: string) {
   return start === end ? from : `${from} to ${dayjs(end).format('MMMM DD, YYYY')}`
 }
 
-function CashFlowPage({ companyId, companyName, companySettings, accountsData }: ReportProps) {
+function CashFlowPage({ companyId, companyName, accountsData }: ReportProps) {
   // Filter drawer state
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
 
@@ -175,8 +175,7 @@ function CashFlowPage({ companyId, companyName, companySettings, accountsData }:
               />
 
               <PrintableReportFrame
-                company={companySettings}
-                fallbackCompanyName={companyName}
+                companyName={companyName}
                 documentTitle='Cash Flow Statement'
                 subtitle={dateText}
               >

@@ -1,6 +1,7 @@
 ## Dakila Free Accounting
 
-- Preserve the `free_accounting` profile, existing login, company scoping and stored journal history. Accounting owns funds. Keep business modules, expanded administration and financial pilots disabled.
+- Preserve the `free_accounting` profile, existing login, company scoping and stored journal history. Accounting owns funds. Keep business modules, posting assignments, expanded administration and financial pilots out of the Free source tree. Keep read-only protections for archived references and test with and without legacy columns.
+- Company Settings is limited to identity and contact details. Require `accounting.read` to view and verified current-company ownership to edit. Never serialize the entire company row or include contact values in audit events.
 - Check [Architecture](docs/Architecture.md) before changing a posting, report or access rule. Use [Development](docs/Development.md) for isolated tests. Use synthetic records and disposable databases; financial tests can reset the selected database.
 - Match the [existing UI](.stitch/DESIGN.md). Test role boundaries, keyboard operation, narrow screens, exact amounts and print/export scope. Treat unavailable figures separately from zero.
 - Keep local environments, generated files, database dumps and secrets out of Git. Preserve `LICENSE` and `NOTICE.md`. Publication and deployment require separate approval.

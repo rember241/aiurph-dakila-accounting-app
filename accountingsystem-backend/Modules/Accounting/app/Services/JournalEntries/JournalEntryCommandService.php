@@ -108,7 +108,7 @@ final class JournalEntryCommandService
                 'This journal entry changed. Reload and review it before continuing.');
         }
         // The version header is optional for older clients. Ownership is mandatory.
-        abort_if(JournalSourceLinks::linked($current->company_id, [$current->id]) !== [], 409,
+        abort_if(JournalSourceLinks::protects($current), 409,
             'This journal entry is linked to an archived transaction and cannot be changed.');
         $current->requirePostingDay();
         $current->requireValidAmounts();

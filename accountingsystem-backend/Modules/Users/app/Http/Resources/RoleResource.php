@@ -42,6 +42,10 @@ class RoleResource extends JsonResource
         $actorCanDeleteRoles = $tenant instanceof Tenant
             && $actor instanceof AuthenticatedUser
             && $companyContextService->userHasAbility($actor, $tenant, 'roles.delete');
+        $unit = $this->relationLoaded('orgUnit') ? $this->orgUnit : null;
+        if ($unit !== null && (string) $unit->company_id !== (string) $this->tenant_id) {
+            $unit = null;
+        }
 
         return [
             'id' => (string) $this->id,
@@ -56,22 +60,8 @@ class RoleResource extends JsonResource
             'key' => (string) $this->key,
             'name' => (string) $this->name,
             'department' => $this->department,
-            'org_unit_id' => $this->org_unit_id ? (string) $this->org_unit_id : null,
-            'org_unit' => $this->whenLoaded('orgUnit', function (): ?array {
-                if ($this->orgUnit === null) {
-                    return null;
-                }
-
-                return [
-                    'id' => (string) $this->orgUnit->getKey(),
-                    'company_id' => (string) $this->orgUnit->company_id,
-                    'parent_org_unit_id' => $this->orgUnit->parent_org_unit_id ? (string) $this->orgUnit->parent_org_unit_id : null,
-                    'type' => (string) $this->orgUnit->type,
-                    'name' => (string) $this->orgUnit->name,
-                    'status' => (string) $this->orgUnit->status,
-                    'is_root' => (bool) $this->orgUnit->is_root,
-                ];
-            }),
+            'org_unit_id' => $unit?->getKey(),
+            'org_unit' => $unit?->only(['id', 'company_id', 'parent_org_unit_id', 'type', 'name', 'status', 'is_root']),
             'status' => (string) $this->status,
             'access_level' => (string) $this->access_level,
             'permission_scope' => (string) $this->permission_scope,

@@ -66,6 +66,33 @@ class JournalEntriesApiTest extends TestCase
         return [$payload, $tenant, $tax, $vat];
     }
 
+    public function test_manual_expense_without_mappings_reconciles_once_across_ledger_and_fund(): void
+    {
+        [$payload, $company, $tax, $vat] = $this->entry();
+        $tax->update(['rate' => 12]);
+        $payload['journalItems'][0]['taxId'] = $tax->id;
+        $payload['journalItems'][1]['credit'] = '112.00';
+        $key = ['Idempotency-Key' => 'free-expense'];
+        $id = $this->postJson(self::PATH, $payload, $key)->assertCreated()->json('data.id');
+        $this->postJson(self::PATH, $payload, $key)->assertCreated()->assertJsonPath('data.id', $id);
+        $this->assertDatabaseCount('journal_entries', 1);
+        $this->assertDatabaseCount('journal_items', 3);
+        $this->assertDatabaseHas('journal_entries', ['id' => $id, 'company_id' => $company->id, 'amount' => '112.00']);
+        $this->assertDatabaseHas('journal_items', ['account_id' => $vat->id, 'type' => 'debit', 'amount' => '12.00', 'is_generated_input_vat' => true]);
+        $this->assertDatabaseHas('journal_items', ['account_id' => $payload['journalItems'][0]['accountId'], 'type' => 'debit', 'amount' => '100.00']);
+        $this->assertDatabaseHas('journal_items', ['account_id' => $payload['journalItems'][1]['accountId'], 'type' => 'credit', 'amount' => '112.00']);
+        $dates = ['startDate' => '2026-02-01', 'endDate' => '2026-02-28'];
+        $ledger = collect($this->getJson('/api/v1/general-ledger/accounts?'.http_build_query($dates + [
+            'accountIds' => Account::forCompany($company->id)->pluck('id')->all(),
+        ]))->assertOk()->json());
+        $this->assertEquals(112, $ledger->sum('debit'));
+        $this->assertEquals(112, $ledger->sum('credit'));
+        $this->getJson('/api/v1/fund-overview?date_from=2026-02-01&date_to=2026-02-28')->assertOk()
+            ->assertJsonPath('totals.operating', '-100.00')
+            ->assertJsonPath('totals.closing', '-100.00')
+            ->assertJsonPath('totals.difference', '0.00');
+    }
+
     public function test_an_expense_payment_cannot_be_disguised_as_a_closing_transfer(): void
     {
         [$payload] = $this->entry();
@@ -130,6 +157,7 @@ class JournalEntriesApiTest extends TestCase
         $vat->update(['detail_type_id' => null, 'account_type_id' => null]);
         $this->postJson(self::PATH, $payload)->assertUnprocessable()->assertJsonValidationErrors('journalItems');
         $vat->update(['detail_type_id' => $detail]);
+        Schema::table('tenants', fn (Blueprint $table) => $table->uuid('default_accounts_receivable_account_id')->nullable());
         DB::table('tenants')->where('id', $company->id)->update(['default_accounts_receivable_account_id' => $vat->id]);
         $this->postJson(self::PATH, $payload)->assertUnprocessable()->assertJsonValidationErrors('journalItems');
         $this->assertDatabaseCount('journal_entries', 0);
@@ -428,6 +456,33 @@ class JournalEntriesApiTest extends TestCase
             'company_id' => $other->id, 'status' => 'issued', 'journal_entry_id' => $ids[6],
         ]);
         $this->getJson(self::PATH.'/'.$ids[6])->assertOk()->assertJsonPath('data.sourceLinked', false);
+        $this->patchJson(self::PATH.'/'.$ids[6].'/post')->assertConflict()->assertDontSee($other->id);
+        $this->assertDatabaseHas('journal_entries', ['id' => $ids[6], 'status' => 'draft']);
+    }
+
+    public function test_an_unscoped_archived_reference_prevents_void_without_exposing_its_source(): void
+    {
+        [$payload] = $this->entry();
+        $id = $this->postJson(self::PATH, $payload)->assertCreated()->json('data.id');
+        Schema::create('purchase_receipts', fn (Blueprint $table) => $table->uuid('journal_entry_id'));
+        DB::table('purchase_receipts')->insert(['journal_entry_id' => $id]);
+        $this->getJson(self::PATH.'/'.$id)->assertOk()->assertJsonPath('data.sourceLinked', false);
+        $this->patchJson(self::PATH.'/'.$id.'/void')->assertConflict()->assertDontSee('purchase_receipts');
+        $this->assertDatabaseHas('journal_entries', ['id' => $id, 'status' => 'posted']);
+    }
+
+    public function test_unknown_vat_provenance_remains_distinct_from_generated_and_manual_lines(): void
+    {
+        [$payload, , $tax, $vat] = $this->entry();
+        $payload['journalItems'][0]['taxId'] = $tax->id;
+        $payload['journalItems'][1]['credit'] = '110.00';
+        $id = $this->postJson(self::PATH, $payload)->assertCreated()->json('data.id');
+        $expense = $payload['journalItems'][0]['accountId'];
+        DB::table('journal_items')->where('account_id', $expense)->update(['is_generated_input_vat' => null]);
+        $rows = collect($this->getJson(self::PATH.'/'.$id)->assertOk()->json('data.journalItems'))->keyBy('accountCode');
+        $this->assertNull($rows['5001']['isGeneratedInputVat']);
+        $this->assertFalse($rows['1002']['isGeneratedInputVat']);
+        $this->assertTrue($rows[$vat->code]['isGeneratedInputVat']);
     }
 
     public function test_dual_sided_and_empty_lines_do_not_survive_a_balanced_total(): void

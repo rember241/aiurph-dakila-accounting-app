@@ -1,5 +1,3 @@
-import type { TenantRecord } from '@/features/(protected)/users/tenants/model/tenants.types'
-
 export type OnboardingFiscalYearRecord = {
   id: string
   code: string
@@ -45,7 +43,7 @@ export type CompanyOnboardingFormValues = {
 
 export type CompanyOnboardingResponse = {
   data: {
-    tenant: TenantRecord
+    tenant: { id: string; name: string; slug: string; timezone: string }
     organization: {
       root_org_unit: OnboardingRootOrgUnitRecord | null
     }

@@ -1,39 +1,27 @@
-import type { PermissionKey } from '@/features/(protected)/users/permissions'
-import { PERMISSION_KEYS } from '@/features/(protected)/users/permissions'
-import type { RoleAccessLevel } from '@/features/(protected)/users/roles/model/roles.types'
+import { PERMISSION_KEYS, type PermissionKey } from '@/features/(protected)/users/permissions'
+import type { RoleAccessLevel } from './roles.types'
 
 export const ROLE_PERMISSION_SCOPES = ['all', 'page'] as const
 export type RolePermissionScope = (typeof ROLE_PERMISSION_SCOPES)[number]
+export type RoleModulePermissions = Record<string, PermissionKey[]>
 
-export type RolePermissionAction = {
-  key: PermissionKey
-  label: string
-  description: string
-}
-
-export type RolePermissionModule = {
+type RolePermissionModule = {
   key: string
   label: string
   description: string
-  actions: RolePermissionAction[]
+  actions: { key: PermissionKey; label: string; description: string }[]
 }
 
 export const ROLE_PERMISSION_MODULES: RolePermissionModule[] = [
   {
-    key: 'dashboard_reports',
-    label: 'Dashboard & Reports',
-    description: 'See business performance and reporting pages',
-    actions: [{ key: 'read', label: 'View', description: 'Open dashboards, summaries, and report pages' }]
-  },
-  {
     key: 'accounting',
-    label: 'Chart of Accounts',
-    description: 'Manage the company account list and setup',
+    label: 'Accounting',
+    description: 'Accounts, funds, taxes, reports and company details',
     actions: [
-      { key: 'read', label: 'View', description: 'See the account list and structure' },
-      { key: 'create', label: 'Add New', description: 'Create new accounts in this area' },
-      { key: 'write', label: 'Edit', description: 'Update existing accounts in this area' },
-      { key: 'delete', label: 'Delete', description: 'Remove custom accounts when allowed' }
+      { key: 'read', label: 'View', description: 'View accounting, reports and Company Settings' },
+      { key: 'create', label: 'Add New', description: 'Create accounting records' },
+      { key: 'write', label: 'Edit', description: 'Update accounting records. Only the owner can edit company details.' },
+      { key: 'delete', label: 'Delete', description: 'Remove unused accounting records when allowed' }
     ]
   },
   {
@@ -43,11 +31,7 @@ export const ROLE_PERMISSION_MODULES: RolePermissionModule[] = [
     actions: [
       { key: 'read', label: 'View', description: 'See journal entries and entry details' },
       { key: 'create', label: 'Add New', description: 'Create new journal entries' },
-      {
-        key: 'write',
-        label: 'Edit, Post & Void',
-        description: 'Update drafts, post entries, and void entries when allowed'
-      }
+      { key: 'write', label: 'Edit, Post & Void', description: 'Update drafts, post entries and void entries when allowed' }
     ]
   },
   {
@@ -57,79 +41,8 @@ export const ROLE_PERMISSION_MODULES: RolePermissionModule[] = [
     actions: [
       { key: 'read', label: 'View', description: 'See fiscal years and accounting periods' },
       { key: 'create', label: 'Add Fiscal Year', description: 'Create new fiscal years' },
-      {
-        key: 'write',
-        label: 'Edit & Change Status',
-        description: 'Update fiscal years and open, close, or set current periods'
-      },
+      { key: 'write', label: 'Edit & Change Status', description: 'Update fiscal years and change period status' },
       { key: 'delete', label: 'Delete', description: 'Remove fiscal years when allowed' }
-    ]
-  },
-  {
-    key: 'sales',
-    label: 'Sales Invoices',
-    description: 'Work with draft and posted sales invoices',
-    actions: [
-      { key: 'read', label: 'View', description: 'See invoices and sales activity' },
-      { key: 'create', label: 'Add New', description: 'Create draft sales invoices' },
-      { key: 'write', label: 'Edit & Post', description: 'Update draft invoices and post them' },
-      { key: 'delete', label: 'Delete', description: 'Delete draft invoices when allowed' }
-    ]
-  },
-  {
-    key: 'customers',
-    label: 'Customers',
-    description: 'Manage customer records and status',
-    actions: [
-      { key: 'read', label: 'View', description: 'See customer records and details' },
-      { key: 'create', label: 'Add New', description: 'Create customer records' },
-      {
-        key: 'write',
-        label: 'Edit & Change Status',
-        description: 'Update customer details and activate or deactivate them'
-      },
-      { key: 'delete', label: 'Delete', description: 'Delete customer records when allowed' }
-    ]
-  },
-  {
-    key: 'inventory',
-    label: 'Inventory Items',
-    description: 'Manage item records and stock status',
-    actions: [
-      { key: 'read', label: 'View', description: 'See item records and stock views' },
-      { key: 'create', label: 'Add New', description: 'Create item records' },
-      {
-        key: 'write',
-        label: 'Edit & Change Status',
-        description: 'Update item details and activate or deactivate them'
-      },
-      { key: 'delete', label: 'Delete', description: 'Delete item records when allowed' }
-    ]
-  },
-  {
-    key: 'expenses',
-    label: 'Expenses & Bills',
-    description: 'Manage bills and expense records',
-    actions: [
-      { key: 'read', label: 'View', description: 'See expense and bill pages' },
-      { key: 'create', label: 'Add New', description: 'Create bills and expense records' },
-      { key: 'write', label: 'Edit', description: 'Update bills and expense records' },
-      { key: 'delete', label: 'Delete', description: 'Delete bills and expense records when allowed' }
-    ]
-  },
-  {
-    key: 'users',
-    label: 'Users',
-    description: 'Manage user accounts in this company',
-    actions: [
-      { key: 'read', label: 'View', description: 'See users and account details' },
-      { key: 'create', label: 'Add New', description: 'Invite or create users' },
-      {
-        key: 'write',
-        label: 'Edit & Change Status',
-        description: 'Update user details and activate or deactivate accounts'
-      },
-      { key: 'delete', label: 'Delete', description: 'Remove users from the company when allowed' }
     ]
   },
   {
@@ -142,191 +55,62 @@ export const ROLE_PERMISSION_MODULES: RolePermissionModule[] = [
       { key: 'write', label: 'Edit & Change Status', description: 'Update role details and enable or disable roles' },
       { key: 'delete', label: 'Delete', description: 'Remove roles when allowed' }
     ]
-  },
-  {
-    key: 'org_units',
-    label: 'Company Structure',
-    description: 'Manage departments, branches, and reporting structure',
-    actions: [
-      { key: 'read', label: 'View', description: 'See company structure and org units' },
-      { key: 'create', label: 'Add New', description: 'Create new departments, branches, or units' },
-      {
-        key: 'write',
-        label: 'Edit & Change Status',
-        description: 'Update structure details and activate or deactivate org units'
-      },
-      { key: 'delete', label: 'Delete', description: 'Remove org units when allowed' }
-    ]
-  },
-  {
-    key: 'settings',
-    label: 'Company Settings',
-    description: 'Manage company profile, document printing, and accounting defaults',
-    actions: [
-      { key: 'read', label: 'View', description: 'See company settings and document defaults' },
-      { key: 'write', label: 'Edit', description: 'Update company settings, logos, and document defaults' }
-    ]
   }
-].filter(module =>
-  ['accounting', 'journal', 'period', 'roles'].includes(module.key)
-) as RolePermissionModule[]
+]
 
-export type RolePermissionModuleKey = (typeof ROLE_PERMISSION_MODULES)[number]['key']
-export type RoleModulePermissions = Record<RolePermissionModuleKey, PermissionKey[]>
-
-const READ_ALLOWED_ACTIONS = new Set<PermissionKey>(['select', 'read', 'report'])
-
-const ENFORCED_ROLE_ACTIONS: Record<RolePermissionModuleKey, PermissionKey[]> = {
-  dashboard_reports: ['read'],
-  accounting: ['read', 'create', 'write', 'delete'],
-  journal: ['read', 'create', 'write'],
-  period: ['read', 'create', 'write', 'delete'],
-  sales: ['read', 'create', 'write', 'delete'],
-  customers: ['read', 'create', 'write', 'delete'],
-  inventory: ['read', 'create', 'write', 'delete'],
-  expenses: ['read', 'create', 'write', 'delete'],
-  users: ['read', 'create', 'write', 'delete'],
-  roles: ['read', 'create', 'write', 'delete'],
-  org_units: ['read', 'create', 'write', 'delete'],
-  settings: ['read', 'write']
+const templates: Record<string, { label: string; modules: string[] }> = {
+  SYSTEM_ADMIN: { label: 'System Admin', modules: ROLE_PERMISSION_MODULES.map(module => module.key) },
+  FINANCE_MANAGER: { label: 'Finance Manager', modules: ['accounting', 'journal', 'period'] },
+  ACCOUNTANT: { label: 'Accountant', modules: ['accounting', 'journal', 'period'] },
+  TREASURY_ANALYST: { label: 'Treasury Analyst', modules: ['period'] },
+  INTERNAL_AUDITOR: { label: 'Internal Auditor', modules: ['accounting', 'journal'] },
+  AP_SPECIALIST: { label: 'AP Specialist', modules: ['accounting'] },
+  AR_SPECIALIST: { label: 'AR Specialist', modules: ['accounting'] },
+  OPS_VIEWER: { label: 'Operations Viewer', modules: [] }
 }
 
-const ROLE_TEMPLATE_LABELS: Record<string, string> = {
-  SYSTEM_ADMIN: 'System Admin Template',
-  FINANCE_MANAGER: 'Finance Manager Template',
-  ACCOUNTANT: 'Accountant Template',
-  TREASURY_ANALYST: 'Treasury Analyst Template',
-  INTERNAL_AUDITOR: 'Internal Auditor Template',
-  AP_SPECIALIST: 'AP Specialist Template',
-  AR_SPECIALIST: 'AR Specialist Template',
-  OPS_VIEWER: 'Operations Viewer Template'
-}
+export function getEditableRoleActionKeysByAccessLevel(moduleKey: string, accessLevel: RoleAccessLevel) {
+  const actions = ROLE_PERMISSION_MODULES.find(module => module.key === moduleKey)?.actions ?? []
 
-const ROLE_TEMPLATE_CONFIG: Record<string, { scope: RolePermissionScope; moduleKeys: RolePermissionModuleKey[] }> = {
-  SYSTEM_ADMIN: { scope: 'all', moduleKeys: ROLE_PERMISSION_MODULES.map(module => module.key) },
-  FINANCE_MANAGER: {
-    scope: 'page',
-    moduleKeys: ['dashboard_reports', 'accounting', 'journal', 'period', 'expenses', 'settings']
-  },
-  ACCOUNTANT: {
-    scope: 'page',
-    moduleKeys: ['dashboard_reports', 'accounting', 'journal', 'period']
-  },
-  TREASURY_ANALYST: { scope: 'page', moduleKeys: ['dashboard_reports', 'period'] },
-  INTERNAL_AUDITOR: { scope: 'page', moduleKeys: ['dashboard_reports', 'accounting', 'journal'] },
-  AP_SPECIALIST: { scope: 'page', moduleKeys: ['expenses', 'accounting', 'dashboard_reports'] },
-  AR_SPECIALIST: { scope: 'page', moduleKeys: ['sales', 'customers', 'accounting', 'dashboard_reports'] },
-  OPS_VIEWER: { scope: 'page', moduleKeys: ['dashboard_reports', 'sales', 'customers', 'inventory', 'expenses'] }
-}
-
-function toKey(roleKey: string) {
-  return roleKey.trim().toUpperCase()
-}
-
-export function getModuleActionKeysByAccessLevel(moduleKey: RolePermissionModuleKey, accessLevel: RoleAccessLevel) {
-  const moduleDef = ROLE_PERMISSION_MODULES.find(item => item.key === moduleKey)
-
-  if (!moduleDef) return []
-
-  return moduleDef.actions
-    .filter(action => (accessLevel === 'write' ? true : READ_ALLOWED_ACTIONS.has(action.key)))
-    .map(action => action.key)
-}
-
-export function isRolePermissionActionEnforced(moduleKey: RolePermissionModuleKey, actionKey: PermissionKey) {
-  return (ENFORCED_ROLE_ACTIONS[moduleKey] ?? []).includes(actionKey)
-}
-
-export function getEditableRoleActionKeysByAccessLevel(
-  moduleKey: RolePermissionModuleKey,
-  accessLevel: RoleAccessLevel
-) {
-  return getModuleActionKeysByAccessLevel(moduleKey, accessLevel).filter(action =>
-    isRolePermissionActionEnforced(moduleKey, action)
-  )
+  return actions.filter(action => accessLevel === 'write' || action.key === 'read').map(action => action.key)
 }
 
 export function createEmptyRoleModulePermissions(): RoleModulePermissions {
-  return ROLE_PERMISSION_MODULES.reduce((acc, module) => {
-    acc[module.key] = []
-
-    return acc
-  }, {} as RoleModulePermissions)
-}
-
-export function createAllPagesModulePermissions(accessLevel: RoleAccessLevel): RoleModulePermissions {
-  return ROLE_PERMISSION_MODULES.reduce((acc, module) => {
-    acc[module.key] = getEditableRoleActionKeysByAccessLevel(module.key, accessLevel)
-
-    return acc
-  }, {} as RoleModulePermissions)
+  return Object.fromEntries(ROLE_PERMISSION_MODULES.map(module => [module.key, []]))
 }
 
 export function flattenRolePermissions(modulePermissions: RoleModulePermissions): PermissionKey[] {
-  const selected = new Set<PermissionKey>()
+  return PERMISSION_KEYS.filter(key => ROLE_PERMISSION_MODULES.some(module => modulePermissions[module.key]?.includes(key)))
+}
 
-  Object.values(modulePermissions).forEach(actions => {
-    actions.forEach(action => {
-      selected.add(action)
-    })
-  })
+// Scope describes where permissions apply, never which verbs the role has.
+export function normalizeRoleGrants(selected: RoleModulePermissions, accessLevel: RoleAccessLevel) {
+  const modulePermissions = createEmptyRoleModulePermissions()
 
-  return PERMISSION_KEYS.filter(key => selected.has(key))
+  for (const { key } of ROLE_PERMISSION_MODULES) {
+    const allowed = getEditableRoleActionKeysByAccessLevel(key, accessLevel)
+
+    modulePermissions[key] = allowed.filter(action => selected[key]?.includes(action))
+  }
+
+  return { modulePermissions, permissions: flattenRolePermissions(modulePermissions) }
 }
 
 export function getRoleAccessPreset(roleKey: string, accessLevel: RoleAccessLevel) {
-  const normalizedKey = toKey(roleKey)
-  const template = ROLE_TEMPLATE_CONFIG[normalizedKey]
-  const isKnownTemplate = Boolean(template)
+  const key = roleKey.trim().toUpperCase()
+  const template = templates[key]
+  const permissionScope: RolePermissionScope = key === 'SYSTEM_ADMIN' ? 'all' : 'page'
 
-  const selectedTemplate = template ?? {
-    scope: accessLevel === 'write' ? 'all' : 'page',
-    moduleKeys: accessLevel === 'write' ? ROLE_PERMISSION_MODULES.map(module => module.key) : ['accounting']
+  const selected = createEmptyRoleModulePermissions()
+
+  for (const moduleKey of template?.modules ?? ['accounting']) {
+    selected[moduleKey] = getEditableRoleActionKeysByAccessLevel(moduleKey, accessLevel)
   }
-
-  const modulePermissions = createEmptyRoleModulePermissions()
-
-  selectedTemplate.moduleKeys
-    .filter(key => ROLE_PERMISSION_MODULES.some(module => module.key === key))
-    .forEach(moduleKey => {
-      modulePermissions[moduleKey] = getEditableRoleActionKeysByAccessLevel(moduleKey, accessLevel)
-    })
-
-  const permissionScope = selectedTemplate.scope
 
   return {
     permissionScope,
-    modulePermissions,
-    permissions: flattenRolePermissions(modulePermissions),
-    templateLabel: ROLE_TEMPLATE_LABELS[normalizedKey] ?? 'Custom Template',
-    isKnownTemplate
-  }
-}
-
-export function enforceScopePermissions(
-  scope: RolePermissionScope,
-  modulePermissions: RoleModulePermissions,
-  accessLevel: RoleAccessLevel
-) {
-  if (scope === 'all') {
-    const allModules = createAllPagesModulePermissions(accessLevel)
-
-    return {
-      modulePermissions: allModules,
-      permissions: flattenRolePermissions(allModules)
-    }
-  }
-
-  const normalized = createEmptyRoleModulePermissions()
-
-  ROLE_PERMISSION_MODULES.forEach(module => {
-    const availableActionKeys = new Set(getEditableRoleActionKeysByAccessLevel(module.key, accessLevel))
-
-    normalized[module.key] = (modulePermissions[module.key] ?? []).filter(action => availableActionKeys.has(action))
-  })
-
-  return {
-    modulePermissions: normalized,
-    permissions: flattenRolePermissions(normalized)
+    ...normalizeRoleGrants(selected, accessLevel),
+    templateLabel: `${template?.label ?? 'Custom'} Template`,
+    isKnownTemplate: Boolean(template)
   }
 }

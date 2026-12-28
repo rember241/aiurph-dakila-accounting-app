@@ -7,7 +7,7 @@ use Illuminate\Database\Seeder;
 use Modules\Users\Models\Role;
 
 /**
- * Seeds default roles used by the ERP.
+ * Seeds roles used for new Free workspaces.
  *
  * Step-by-step:
  * 1) Create or update the baseline roles.
@@ -18,7 +18,7 @@ class UsersDatabaseSeeder extends Seeder
     public function run(): void
     {
         $adminRole = Role::updateOrCreate(
-            ['key' => 'admin'],
+            ['tenant_id' => null, 'key' => 'admin'],
             [
                 'system_generated' => true,
                 'name' => 'Admin',
@@ -28,21 +28,16 @@ class UsersDatabaseSeeder extends Seeder
                 'permission_scope' => 'global',
                 'module_permissions' => [
                     'accounting' => ['read', 'create', 'write', 'delete'],
-                    'customers' => ['read', 'create', 'write', 'delete'],
-                    'inventory' => ['read', 'create', 'write', 'delete'],
-                    'sales' => ['read', 'create', 'write', 'delete'],
                     'period' => ['read', 'create', 'write', 'delete'],
                     'journal' => ['read', 'create', 'write', 'delete'],
-                    'users' => ['read', 'create', 'write', 'delete'],
                     'roles' => ['read', 'create', 'write', 'delete'],
-                    'org_units' => ['read', 'create', 'write', 'delete'],
                 ],
-                'description' => 'Full access to the ERP.',
+                'description' => 'Manages accounting and roles. Company profile edits require ownership.',
             ]
         );
 
         Role::updateOrCreate(
-            ['key' => 'accountant'],
+            ['tenant_id' => null, 'key' => 'accountant'],
             [
                 'system_generated' => true,
                 'name' => 'Accountant',
@@ -52,19 +47,15 @@ class UsersDatabaseSeeder extends Seeder
                 'permission_scope' => 'global',
                 'module_permissions' => [
                     'accounting' => ['read', 'write'],
-                    'customers' => ['read', 'write'],
-                    'inventory' => ['read'],
-                    'sales' => ['read'],
                     'period' => ['read'],
                     'journal' => ['read', 'write'],
-                    'org_units' => ['read'],
                 ],
                 'description' => 'Can manage accounting records and post journal entries.',
             ]
         );
 
         Role::updateOrCreate(
-            ['key' => 'viewer'],
+            ['tenant_id' => null, 'key' => 'viewer'],
             [
                 'system_generated' => true,
                 'name' => 'Viewer',
@@ -74,12 +65,8 @@ class UsersDatabaseSeeder extends Seeder
                 'permission_scope' => 'global',
                 'module_permissions' => [
                     'accounting' => ['read'],
-                    'customers' => ['read'],
-                    'inventory' => ['read'],
-                    'sales' => ['read'],
                     'period' => ['read'],
                     'journal' => ['read'],
-                    'org_units' => ['read'],
                 ],
                 'description' => 'Read-only access for reporting and review.',
             ]

@@ -25,9 +25,6 @@ export type AccountingPeriod = {
   start_date: string
   end_date: string
   status: PeriodStatus
-  lock_ap: boolean
-  lock_ar: boolean
-  lock_inventory: boolean
   closed_at: string | null
   fiscal_year?: FiscalYear
   created_at: string

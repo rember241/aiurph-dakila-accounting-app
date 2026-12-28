@@ -5,13 +5,13 @@ A focused accounting application built with Laravel, Next.js, PostgreSQL, and th
 ## Included
 
 - Accounting dashboard with revenue, expenses, net income, assets, liabilities, and equity.
-- Chart of accounts, company accounting defaults, taxes and transaction numbering.
+- Chart of accounts, taxes and transaction numbering. Choose accounts directly in manual journals.
 - Fund Sources, posted activity by account, Fund Overview, journal drill-downs, CSV and printing.
 - Journal entries, general ledger, trial balance, income statement, balance sheet, and cash flow.
 - Fiscal years and accounting periods.
-- Company-scoped roles and permissions using the existing custom authorization system.
+- Company-scoped roles and permissions. Under **Administration → Company Settings**, accounting readers can view the current company. Its owner can edit the name, display name, email, phone and address. The time zone is read-only.
 
-Sales, Customers, Expenses, Inventory, expanded administration and financial pilots remain outside Free. Backend compatibility code remains where existing records depend on it.
+Free ships IdentityAccess, Users and Accounting. Sales, Customers, Expenses, Inventory, expanded administration, Accounting Defaults and cheque processing are outside this edition. Existing books retain their archived references. See [upgrade checks](docs/Development.md#upgrading-a-free-database) before upgrading.
 
 ### Working with funds
 
@@ -54,9 +54,9 @@ For an existing database, follow the [upgrade checks](docs/Development.md#upgrad
 
 ```bash
 cd accountingsystem-frontend
-pnpm install
+pnpm install --node-linker hoisted --frozen-lockfile
 cp .env.example .env.local
-pnpm dev
+npm run dev
 ```
 
 Open [http://127.0.0.1:3001](http://127.0.0.1:3001). The example environment points both browser and server API requests to `http://127.0.0.1:8000`. Keep the hostname consistent across the browser, frontend, and backend.

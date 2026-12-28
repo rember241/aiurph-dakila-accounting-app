@@ -20,18 +20,10 @@ final class RolePermissionMatrix
     public static function allowedModules(): array
     {
         return [
-            'dashboard_reports',
             'accounting',
             'journal',
             'period',
-            'sales',
-            'customers',
-            'inventory',
-            'expenses',
-            'users',
             'roles',
-            'org_units',
-            'settings',
         ];
     }
 

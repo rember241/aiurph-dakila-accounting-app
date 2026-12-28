@@ -1,8 +1,7 @@
 import { useCallback, useMemo } from 'react'
 
-import { getOrgUnitTypeLabel } from '@/features/(protected)/users/company-structure/model/company-structure.types'
-import { useCompanyStructureQuery } from '@/features/(protected)/users/company-structure/api/company-structure.queries'
-import { enforceScopePermissions } from '@/features/(protected)/users/roles/model/role-access-control'
+import { getOrgUnitTypeLabel } from '@/features/(protected)/users/shared/model/org-unit'
+import { normalizeRoleGrants } from '@/features/(protected)/users/roles/model/role-access-control'
 import type { RoleFormSubmitValues } from '@/features/(protected)/users/roles/model/roles.schema'
 import {
   type RoleAccessLevel,
@@ -19,21 +18,16 @@ import {
   useUpdateRoleMutation
 } from '@/features/(protected)/users/roles/api/roles.queries'
 
-type UseRolesControllerOptions = {
-  canReadOrgUnits?: boolean
-}
-
 /**
  * Rebuilds a role record into the form payload used by the role editor when we
  * bulk-change access level from the list view.
  */
 function createUpdatePayload(role: RoleRecord, accessLevel: RoleAccessLevel): RoleFormSubmitValues {
-  const normalized = enforceScopePermissions(role.permissionScope, role.modulePermissions, accessLevel)
+  const normalized = normalizeRoleGrants(role.modulePermissions, accessLevel)
 
   return {
     name: role.name,
     key: role.key,
-    orgUnitId: role.orgUnit?.id ?? '',
     status: role.status,
     accessLevel,
     permissionScope: role.permissionScope,
@@ -49,9 +43,7 @@ function createUpdatePayload(role: RoleRecord, accessLevel: RoleAccessLevel): Ro
  * Besides wiring CRUD calls, it also normalizes org-unit options and the bulk
  * access-level action used by the table page.
  */
-export function useRolesController({ canReadOrgUnits = true }: UseRolesControllerOptions = {}) {
-  const companyStructureQuery = useCompanyStructureQuery({ enabled: canReadOrgUnits })
-
+export function useRolesController() {
   const rolesQuery = useRolesQuery({
     perPage: 100,
     sortField: 'name',
@@ -118,25 +110,17 @@ export function useRolesController({ canReadOrgUnits = true }: UseRolesControlle
 
   const deleteRole = useCallback((roleId: string) => deleteMutation.mutateAsync(roleId), [deleteMutation])
 
-  const orgUnitOptions = useMemo<RoleOrgUnitOption[]>(
-    () =>
-      (companyStructureQuery.data?.data.units ?? [])
-        .map(unit => ({
-          id: unit.id,
-          companyId: unit.companyId,
-          parentId: unit.parentId,
-          type: unit.type,
-          name: unit.name,
-          status: unit.status,
-          isRoot: unit.isRoot,
-          label:
-            unit.status === 'inactive'
-              ? `${unit.name} (${getOrgUnitTypeLabel(unit.type)}, inactive)`
-              : `${unit.name} (${getOrgUnitTypeLabel(unit.type)})`
-        }))
-        .sort((left, right) => left.name.localeCompare(right.name)),
-    [companyStructureQuery.data]
-  )
+  // Filter by existing assignments only. Role edits leave those assignments untouched.
+  const orgUnitOptions = useMemo(() => {
+    const units = new Map<string, RoleOrgUnitOption>()
+
+    for (const { orgUnit } of roles) {
+      if (!orgUnit) continue
+      units.set(orgUnit.id, { ...orgUnit, label: `${orgUnit.name} (${getOrgUnitTypeLabel(orgUnit.type)})` })
+    }
+
+    return [...units.values()].sort((left, right) => left.name.localeCompare(right.name))
+  }, [roles])
 
   return {
     roles,
@@ -145,9 +129,9 @@ export function useRolesController({ canReadOrgUnits = true }: UseRolesControlle
       active: roles.filter(role => role.status === 'enabled').length,
       inactive: roles.filter(role => role.status === 'disabled').length
     },
-    error: rolesQuery.error ?? roleStatsQuery.error ?? companyStructureQuery.error ?? null,
-    isBootstrapping: rolesQuery.isLoading || companyStructureQuery.isLoading,
-    isRefreshing: rolesQuery.isFetching || roleStatsQuery.isFetching || companyStructureQuery.isFetching,
+    error: rolesQuery.error ?? roleStatsQuery.error ?? null,
+    isBootstrapping: rolesQuery.isLoading,
+    isRefreshing: rolesQuery.isFetching || roleStatsQuery.isFetching,
     isSaving:
       createMutation.isPending || updateMutation.isPending || transitionMutation.isPending || deleteMutation.isPending,
     orgUnitOptions,

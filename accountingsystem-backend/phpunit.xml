@@ -8,18 +8,13 @@
         <testsuite name="Unit">
             <directory>tests/Unit</directory>
             <directory>Modules/Accounting/tests/Unit</directory>
-            <directory>Modules/Customers/tests/Unit</directory>
             <directory>Modules/Users/tests/Unit</directory>
-            <directory>Modules/Sales/tests/Unit</directory>
         </testsuite>
         <testsuite name="Feature">
             <directory>tests/Feature</directory>
             <directory>Modules/IdentityAccess/tests/Feature</directory>
             <directory>Modules/Accounting/tests/Feature</directory>
-            <directory>Modules/Customers/tests/Feature</directory>
-            <directory>Modules/Inventory/tests/Feature</directory>
             <directory>Modules/Users/tests/Feature</directory>
-            <directory>Modules/Sales/tests/Feature</directory>
         </testsuite>
     </testsuites>
     <source>

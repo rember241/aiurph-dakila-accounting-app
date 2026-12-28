@@ -9,6 +9,7 @@ import {
 } from '@/features/(protected)/users/roles/model/roles.types'
 import { ROLE_PERMISSION_SCOPES } from '@/features/(protected)/users/roles/model/role-access-control'
 import { PERMISSION_KEYS } from '@/features/(protected)/users/permissions'
+import { orgUnitStatusSchema, orgUnitTypeSchema } from '@/features/(protected)/users/shared/model/org-unit'
 
 export const roleFormSchema = z
   .object({
@@ -19,7 +20,6 @@ export const roleFormSchema = z
       .min(2, 'Role key is required')
       .max(60, 'Max 60 characters')
       .regex(/^[A-Z0-9_]+$/, 'Use uppercase letters, numbers, and underscore only'),
-    orgUnitId: zUuid().or(z.literal('')),
     status: z.enum(ROLE_STATUSES),
     accessLevel: z.enum(ROLE_ACCESS_LEVELS),
     permissionScope: z.enum(ROLE_PERMISSION_SCOPES),
@@ -28,8 +28,7 @@ export const roleFormSchema = z
     permissions: z.array(z.enum(PERMISSION_KEYS)).min(1, 'Select at least one permission')
   })
   .refine(
-    values =>
-      values.permissionScope === 'all' || Object.values(values.modulePermissions).some(actions => actions.length > 0),
+    values => Object.values(values.modulePermissions).some(actions => actions.length > 0),
     {
       message: 'Select at least one page permission',
       path: ['modulePermissions']
@@ -64,9 +63,9 @@ export const roleApiRecordSchema = z.object({
       id: zUuid(),
       company_id: zUuid(),
       parent_org_unit_id: zUuid().nullable(),
-      type: z.enum(['head_office', 'branch', 'department', 'team']),
+      type: orgUnitTypeSchema,
       name: z.string().min(1),
-      status: z.enum(['active', 'inactive']),
+      status: orgUnitStatusSchema,
       is_root: z.boolean()
     })
     .nullable()
@@ -74,7 +73,12 @@ export const roleApiRecordSchema = z.object({
   status: z.enum(['active', 'inactive']),
   access_level: z.enum(ROLE_ACCESS_LEVELS),
   permission_scope: z.enum(['global', 'department', 'own']),
-  module_permissions: z.record(z.string(), z.array(z.enum(PERMISSION_KEYS))).default({}),
+
+  // PHP encodes an empty permissions map as [] after filtering retired grants.
+  module_permissions: z.union([
+    z.record(z.string(), z.array(z.enum(PERMISSION_KEYS))),
+    z.tuple([]).transform(() => ({}))
+  ]).default({}),
   description: z.string().nullable(),
   members_count: z.number().int().nonnegative().optional(),
   created_at: z.string(),

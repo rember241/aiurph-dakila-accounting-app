@@ -10,15 +10,10 @@ It is connected to the Laravel backend through Next.js API proxy routes.
 - Create/Edit role drawer
 - Delete confirmation modal for custom roles
 - Dynamic permission matrix by role key
-- Permission scope controls (`All Pages` vs `Per Page`)
+- Permission scope controls (global or department, preserving existing own scope). Scope never expands the selected grants.
 - System vs custom role indicators
 - Single and bulk actions (enable/disable, read/write)
 - Confirmation dialogs
 - Loading, empty, and no-results states
 
-## Future Improvements
-
-1. Connect user-role assignment screens to the live roles API.
-2. Add granular permission scopes beyond read/write.
-3. Add role conflict checks beyond the current system-role delete guard.
-4. Surface role assignment details instead of count-only summaries.
+Existing organization assignments are shown and filtered from the role records. Editing a role does not change its organization or membership.

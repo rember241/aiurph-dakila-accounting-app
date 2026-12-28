@@ -28,7 +28,7 @@ final readonly class InitialTenantEligibilityService
      */
     public function ensureCanCreateInitialTenant(User $user): void
     {
-        if (!$this->userOnboardingQueryService->needsOnboarding($user)) {
+        if ($user->company_id !== null || ! $this->userOnboardingQueryService->needsOnboarding($user)) {
             throw ValidationException::withMessages([
                 'user' => 'Initial company setup has already been completed for this account.',
             ]);

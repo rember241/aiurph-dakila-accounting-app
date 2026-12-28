@@ -5,23 +5,19 @@ import { useSyncExternalStore, type ReactNode } from 'react'
 import Box from '@mui/material/Box'
 import GlobalStyles from '@mui/material/GlobalStyles'
 
-import DocumentPrintFooter from '@components/app/Accounting/DocumentPrintFooter'
 import DocumentPrintHeader from '@components/app/Accounting/DocumentPrintHeader'
-import type { CompanySettingsRecord } from '@/features/(protected)/settings/model/settings.schema'
 
 const subscribe = () => () => {}
 
 type PrintableReportFrameProps = {
-  company: CompanySettingsRecord | null | undefined
-  fallbackCompanyName?: string
+  companyName: string
   documentTitle: string
   subtitle?: string
   children: ReactNode
 }
 
 export default function PrintableReportFrame({
-  company,
-  fallbackCompanyName,
+  companyName,
   documentTitle,
   subtitle,
   children
@@ -32,14 +28,13 @@ export default function PrintableReportFrame({
 
   return (
     <>
-      {nativeNumbers && company?.document_show_page_numbers !== false && (
+      {nativeNumbers && (
         <style media='print'>{`
           @page { @bottom-right {
             content: "Page " counter(page) " of " counter(pages);
             font: 9.5px Arial, sans-serif;
             color: #475569;
           } }
-          .printable-report-frame .document-print-page-numbers { display: none !important; }
         `}</style>
       )}
       <GlobalStyles
@@ -176,13 +171,11 @@ export default function PrintableReportFrame({
         }}
       >
         <DocumentPrintHeader
-          company={company}
-          fallbackCompanyName={fallbackCompanyName}
+          companyName={companyName}
           documentTitle={documentTitle}
           subtitle={subtitle}
         />
         {children}
-        {company && <DocumentPrintFooter company={company} />}
       </Box>
     </>
   )

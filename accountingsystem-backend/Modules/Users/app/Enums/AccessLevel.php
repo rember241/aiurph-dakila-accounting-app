@@ -6,7 +6,7 @@ namespace Modules\Users\Enums;
  * High-level access hint used for UI and coarse access gating.
  *
  * Note: Fine-grained access is expressed via `module_permissions` and resolved
- * into Sanctum abilities like `accounting.read` or `users.write`.
+ * into company abilities like `accounting.read` or `roles.write`.
  */
 enum AccessLevel: string
 {

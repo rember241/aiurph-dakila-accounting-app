@@ -1,10 +1,12 @@
+import IconButton from '@mui/material/IconButton'
+
 // Hook Imports
 import useVerticalNav from '@menu/hooks/useVerticalNav'
 import useHorizontalNav from '@menu/hooks/useHorizontalNav'
 
 const NavToggle = () => {
   // Hooks
-  const { toggleVerticalNav } = useVerticalNav()
+  const { toggleVerticalNav, isToggled } = useVerticalNav()
   const { isBreakpointReached } = useHorizontalNav()
 
   // Toggle Vertical Nav
@@ -12,13 +14,16 @@ const NavToggle = () => {
     toggleVerticalNav()
   }
 
-  return (
-    <>
-      {/* <i className='bx-menu text-[22px] cursor-pointer' onClick={handleClick} /> */}
-      {/* Comment following code and uncomment this code in order to toggle menu on desktop screens as well */}
-      {isBreakpointReached && <i className='bx-menu text-[22px] cursor-pointer' onClick={handleClick} />}
-    </>
-  )
+  return isBreakpointReached ? (
+    <IconButton
+      aria-label='Toggle navigation'
+      aria-expanded={!!isToggled}
+      onClick={handleClick}
+      sx={{ width: 44, height: 44 }}
+    >
+      <i className='bx-menu text-[22px]' aria-hidden='true' />
+    </IconButton>
+  ) : null
 }
 
 export default NavToggle

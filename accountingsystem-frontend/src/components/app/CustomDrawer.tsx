@@ -6,7 +6,6 @@ import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 import IconButton from '@mui/material/IconButton'
 import Divider from '@mui/material/Divider'
-import Tooltip from '@mui/material/Tooltip'
 
 export type CustomDrawerProps = {
   open: boolean

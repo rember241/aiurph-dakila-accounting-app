@@ -9,7 +9,6 @@ import { currentTenantIdSchema } from '@/features/(protected)/users/tenants/mode
  * action buttons can all speak the same language.
  */
 export const APP_ABILITIES = {
-  dashboardReportsRead: 'dashboard_reports.read',
   accountingRead: 'accounting.read',
   accountingCreate: 'accounting.create',
   accountingWrite: 'accounting.write',
@@ -21,37 +20,13 @@ export const APP_ABILITIES = {
   periodCreate: 'period.create',
   periodWrite: 'period.write',
   periodDelete: 'period.delete',
-  orgUnitsRead: 'org_units.read',
-  orgUnitsCreate: 'org_units.create',
-  orgUnitsWrite: 'org_units.write',
-  orgUnitsDelete: 'org_units.delete',
-  usersRead: 'users.read',
-  usersCreate: 'users.create',
-  usersWrite: 'users.write',
-  usersDelete: 'users.delete',
   rolesRead: 'roles.read',
   rolesCreate: 'roles.create',
   rolesWrite: 'roles.write',
-  rolesDelete: 'roles.delete',
-  settingsRead: 'settings.read',
-  settingsWrite: 'settings.write',
-  salesRead: 'sales.read',
-  salesCreate: 'sales.create',
-  salesWrite: 'sales.write',
-  salesDelete: 'sales.delete',
-  inventoryRead: 'inventory.read',
-  inventoryCreate: 'inventory.create',
-  inventoryWrite: 'inventory.write',
-  inventoryDelete: 'inventory.delete',
-  customersRead: 'customers.read',
-  customersCreate: 'customers.create',
-  customersWrite: 'customers.write',
-  customersDelete: 'customers.delete',
-  expensesRead: 'expenses.read',
-  expensesCreate: 'expenses.create',
-  expensesWrite: 'expenses.write',
-  expensesDelete: 'expenses.delete'
+  rolesDelete: 'roles.delete'
 } as const
+
+const freeAbilities = new Set<string>(Object.values(APP_ABILITIES))
 
 export const appAbilitySchema = z.string().regex(/^[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*$/)
 
@@ -74,8 +49,8 @@ const currentTenantAccessApiSchema = z.union([
     .transform(data => ({
       tenantId: data.tenant_id,
       fullAccess: data.full_access,
-        abilities: data.abilities,
-        disabledModules: data.disabled_modules
+      abilities: data.abilities,
+      disabledModules: data.disabled_modules
     }))
 ])
 
@@ -116,9 +91,9 @@ function normalizeAbilityList(abilities: readonly string[]) {
  * Single-ability check used by most UI gates.
  */
 export function hasCurrentTenantAbility(access: CurrentTenantAccessLike, ability: string) {
-  const module = ability.trim().toLowerCase().split('.')[0]
+  const moduleKey = ability.trim().toLowerCase().split('.')[0]
 
-  if (access.disabledModules.includes(module)) {
+  if (!freeAbilities.has(ability) || access.disabledModules.includes(moduleKey)) {
     return false
   }
 

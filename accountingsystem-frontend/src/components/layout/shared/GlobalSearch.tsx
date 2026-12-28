@@ -15,6 +15,7 @@ import Paper from '@mui/material/Paper'
 import Popper from '@mui/material/Popper'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
+import useMediaQuery from '@mui/material/useMediaQuery'
 import { alpha, useTheme } from '@mui/material/styles'
 
 import { useCurrentTenantAccess } from '@/features/auth/access/components/CurrentTenantAccessProvider'
@@ -29,11 +30,8 @@ const DEBOUNCE_MS = 350
 const MAX_RESULTS = 40
 
 const SECTION_COLORS: Record<NavSearchSection, 'primary' | 'success' | 'secondary' | 'warning' | 'info'> = {
-  Dashboard: 'primary',
-  Sales: 'success',
-  Inventory: 'secondary',
   Accounting: 'warning',
-  Users: 'info'
+  Administration: 'info'
 }
 
 // ─── Keyboard key cap ─────────────────────────────────────────────────────────
@@ -115,6 +113,9 @@ function ResultRow({ entry, highlighted, onMouseEnter, onClick }: ResultRowProps
   return (
     <Box
       ref={rowRef}
+      id={`nav-option-${entry.id}`}
+      role='option'
+      aria-selected={highlighted}
       onClick={onClick}
       onMouseEnter={onMouseEnter}
       sx={{
@@ -166,7 +167,7 @@ function ResultRow({ entry, highlighted, onMouseEnter, onClick }: ResultRowProps
         label={entry.section}
         color={SECTION_COLORS[entry.section as NavSearchSection] ?? 'default'}
         variant='tonal'
-        sx={{ flexShrink: 0, fontSize: 10 }}
+        sx={{ flexShrink: 0, fontSize: 10, display: { xs: 'none', sm: 'inline-flex' } }}
       />
 
       {/* Enter key hint when highlighted */}
@@ -213,6 +214,7 @@ function KeyboardHints() {
 export default function GlobalSearch() {
   const router = useRouter()
   const access = useCurrentTenantAccess()
+  const mobile = useMediaQuery(useTheme().breakpoints.down('sm'))
 
   const [query, setQuery] = useState('')
   const [isOpen, setIsOpen] = useState(false)
@@ -220,13 +222,14 @@ export default function GlobalSearch() {
 
   const containerRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
   const debouncedQuery = useDebouncedValue(query, DEBOUNCE_MS)
   const { data, isFetching } = useNavSearchQuery(debouncedQuery)
 
   // ─── Permission-filtered + grouped results ──────────────────────────────────
 
-  const results = useMemo(() => {
+  const matches = useMemo(() => {
     const all = data?.results ?? []
 
     return all
@@ -240,7 +243,7 @@ export default function GlobalSearch() {
   const grouped = useMemo(() => {
     const map = new Map<string, NavSearchEntry[]>()
 
-    for (const entry of results) {
+    for (const entry of matches) {
       const bucket = map.get(entry.section) ?? []
 
       bucket.push(entry)
@@ -248,7 +251,20 @@ export default function GlobalSearch() {
     }
 
     return map
-  }, [results])
+  }, [matches])
+
+  // Keyboard indices must follow the rendered groups, not the raw relevance order.
+  const results = useMemo(() => [...grouped.values()].flat(), [grouped])
+  const pending = query.trim() !== data?.query
+  const active = results[highlightedIndex]
+
+  const inputProps = {
+    role: 'combobox',
+    'aria-label': 'Search pages',
+    'aria-expanded': isOpen,
+    'aria-controls': isOpen ? 'nav-results' : undefined,
+    'aria-activedescendant': isOpen && active ? `nav-option-${active.id}` : undefined
+  }
 
   // ─── Navigation ─────────────────────────────────────────────────────────────
 
@@ -274,7 +290,7 @@ export default function GlobalSearch() {
       switch (e.key) {
         case 'ArrowDown':
           e.preventDefault()
-          setHighlightedIndex(i => Math.min(i + 1, results.length - 1))
+          if (results.length) setHighlightedIndex(i => Math.min(i + 1, results.length - 1))
           break
         case 'ArrowUp':
           e.preventDefault()
@@ -285,16 +301,21 @@ export default function GlobalSearch() {
           e.preventDefault()
           const entry = results[highlightedIndex]
 
-          if (entry) navigate(entry)
+          if (entry && !pending) navigate(entry)
           break
         }
 
         case 'Escape':
           close()
+          if (mobile) triggerRef.current?.focus()
+          break
+        case 'Tab':
+          if (mobile) triggerRef.current?.focus()
+          setIsOpen(false)
           break
       }
     },
-    [results, highlightedIndex, navigate, close]
+    [results, highlightedIndex, navigate, close, mobile, pending]
   )
 
   // Reset highlight whenever filtered results change.
@@ -311,7 +332,7 @@ export default function GlobalSearch() {
           close()
         } else {
           setIsOpen(true)
-          setTimeout(() => inputRef.current?.focus(), 30)
+          if (!mobile) inputRef.current?.focus()
         }
       }
     }
@@ -319,12 +340,12 @@ export default function GlobalSearch() {
     window.addEventListener('keydown', handler)
 
     return () => window.removeEventListener('keydown', handler)
-  }, [isOpen, close])
+  }, [isOpen, close, mobile])
 
   // ─── Derived state ──────────────────────────────────────────────────────────
 
   const isEmpty = !isFetching && results.length === 0 && query.trim().length > 0
-  const dropdownWidth = containerRef.current?.offsetWidth ?? 'auto'
+  const dropdownWidth = mobile ? 'calc(100vw - 24px)' : containerRef.current?.offsetWidth ?? 'auto'
 
   // Running flat index used during render — reset each render pass.
   let flatIndex = 0
@@ -337,12 +358,13 @@ export default function GlobalSearch() {
         sx={{
           width: { xs: 44, sm: '100%' },
           maxWidth: { sm: 640 },
-          minWidth: { sm: 360 }
+          minWidth: { sm: 240, md: 320 }
         }}
       >
         {/* ── Search input ─────────────────────────────────────────────── */}
         <OutlinedInput
           inputRef={inputRef}
+          inputProps={inputProps}
           fullWidth
           placeholder='Search pages and modules…'
           value={query}
@@ -368,6 +390,7 @@ export default function GlobalSearch() {
                 <Box
                   component='button'
                   type='button'
+                  aria-label='Clear search'
                   onClick={() => { setQuery(''); inputRef.current?.focus() }}
                   sx={{
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -404,8 +427,11 @@ export default function GlobalSearch() {
         {/* Mobile icon-only button */}
         <Box
           component='button'
+          ref={triggerRef}
           type='button'
-          onClick={() => { setIsOpen(true); setTimeout(() => inputRef.current?.focus(), 30) }}
+          aria-label='Search pages'
+          aria-expanded={isOpen}
+          onClick={() => setIsOpen(open => !open)}
           sx={{
             display: { xs: 'flex', sm: 'none' },
             alignItems: 'center', justifyContent: 'center',
@@ -436,8 +462,18 @@ export default function GlobalSearch() {
               overflow: 'hidden'
             }}
           >
-            {/* Results list */}
-            <Box sx={{ maxHeight: 420, overflowY: 'auto', py: 1 }}>
+            {mobile && (
+              <OutlinedInput
+                autoFocus
+                fullWidth
+                inputProps={inputProps}
+                placeholder='Search pages…'
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+                onKeyDown={handleKeyDown}
+              />
+            )}
+            <Box id='nav-results' role='listbox' aria-label='Pages' sx={{ maxHeight: 'min(420px, 45dvh)', overflowY: 'auto', py: 1 }}>
               {isEmpty ? (
                 <Stack spacing={1} alignItems='center' sx={{ py: 5 }}>
                   <i className='bx bx-search-alt' style={{ fontSize: 32, opacity: 0.25 }} />
@@ -468,7 +504,7 @@ export default function GlobalSearch() {
               )}
             </Box>
 
-            <KeyboardHints />
+            {!mobile && <KeyboardHints />}
           </Paper>
         </Popper>
       </Box>

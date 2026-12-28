@@ -30,7 +30,6 @@ export function useCreateRoleMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['roles'] })
       queryClient.invalidateQueries({ queryKey: ['roles', 'stats'] })
-      queryClient.invalidateQueries({ queryKey: ['company-structure'] })
       queryClient.invalidateQueries({ queryKey: ['auth', 'tenant-access'] })
     }
   })
@@ -44,9 +43,6 @@ export function useUpdateRoleMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['roles'] })
       queryClient.invalidateQueries({ queryKey: ['roles', 'stats'] })
-      queryClient.invalidateQueries({ queryKey: ['company-structure'] })
-      queryClient.invalidateQueries({ queryKey: ['users'] })
-      queryClient.invalidateQueries({ queryKey: ['users', 'stats'] })
       queryClient.invalidateQueries({ queryKey: ['auth', 'tenant-access'] })
     }
   })
@@ -61,9 +57,6 @@ export function useTransitionRoleStatusMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['roles'] })
       queryClient.invalidateQueries({ queryKey: ['roles', 'stats'] })
-      queryClient.invalidateQueries({ queryKey: ['company-structure'] })
-      queryClient.invalidateQueries({ queryKey: ['users'] })
-      queryClient.invalidateQueries({ queryKey: ['users', 'stats'] })
       queryClient.invalidateQueries({ queryKey: ['auth', 'tenant-access'] })
     }
   })
@@ -77,7 +70,6 @@ export function useDeleteRoleMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['roles'] })
       queryClient.invalidateQueries({ queryKey: ['roles', 'stats'] })
-      queryClient.invalidateQueries({ queryKey: ['company-structure'] })
       queryClient.invalidateQueries({ queryKey: ['auth', 'tenant-access'] })
     }
   })

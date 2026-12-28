@@ -19,13 +19,11 @@ import {
   useReportAccess
 } from '@/features/(protected)/accounting/reports/useReportAccess'
 import { fetchAccountsTree } from '@/features/(protected)/accounting/setup/chart-of-accounts/api/accounts.api'
-import type { CompanySettingsRecord } from '@/features/(protected)/settings/model/settings.schema'
 import type { AccountTreeResponse } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
 
 export type ReportProps = {
   companyId: string
   companyName: string
-  companySettings?: CompanySettingsRecord
   accountsData: AccountTreeResponse
 }
 

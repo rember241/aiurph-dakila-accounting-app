@@ -2,16 +2,8 @@ import type { z } from 'zod'
 
 import { laravelBrowserClient } from '@/lib/axios/auth/laravel-browser-client'
 
-import { PERMISSION_KEYS } from '@/features/(protected)/users/permissions'
-
+import { normalizeRoleGrants } from '@/features/(protected)/users/roles/model/role-access-control'
 import {
-  createEmptyRoleModulePermissions,
-  flattenRolePermissions,
-  getModuleActionKeysByAccessLevel,
-  ROLE_PERMISSION_MODULES
-} from '@/features/(protected)/users/roles/model/role-access-control'
-import {
-  roleApiErrorSchema,
   roleFormSchema,
   roleListQuerySchema,
   roleResponseSchema,
@@ -20,8 +12,6 @@ import {
 } from '@/features/(protected)/users/roles/model/roles.schema'
 
 import type { roleApiRecordSchema } from '@/features/(protected)/users/roles/model/roles.schema'
-import type { PermissionKey } from '@/features/(protected)/users/permissions'
-import type { RolePermissionModuleKey } from '@/features/(protected)/users/roles/model/role-access-control'
 import type {
   RoleApiFieldErrors,
   RoleQuery,
@@ -92,66 +82,11 @@ function toApiRoleKey(key: string) {
 }
 
 /**
- * Keeps module actions in the same order the checklist UI renders them.
- */
-function sortUiModuleActions(moduleKey: RolePermissionModuleKey, actions: Iterable<PermissionKey>): PermissionKey[] {
-  const order =
-    ROLE_PERMISSION_MODULES.find(module => module.key === moduleKey)?.actions.map(action => action.key) ??
-    PERMISSION_KEYS
-
-  const selected = new Set(actions)
-
-  return order.filter(action => selected.has(action))
-}
-
-/**
- * Expands backend module verbs into the finer-grained action list shown in the
- * roles UI.
- */
-function applyBackendModuleToUi(
-  uiModulePermissions: ReturnType<typeof createEmptyRoleModulePermissions>,
-  uiModuleKey: RolePermissionModuleKey,
-  verbs: PermissionKey[]
-): void {
-  const selected = new Set<PermissionKey>(uiModulePermissions[uiModuleKey] ?? [])
-  const readActions = getModuleActionKeysByAccessLevel(uiModuleKey, 'read')
-  const writeActions = getModuleActionKeysByAccessLevel(uiModuleKey, 'write')
-  const writeActionSet = new Set<PermissionKey>(writeActions)
-
-  for (const verb of verbs) {
-    if (verb === 'read') {
-      readActions.forEach(action => selected.add(action))
-      continue
-    }
-
-    if (verb === 'write') {
-      writeActions.forEach(action => selected.add(action))
-      continue
-    }
-
-    if (writeActionSet.has(verb)) {
-      selected.add(verb)
-    }
-  }
-
-  uiModulePermissions[uiModuleKey] = sortUiModuleActions(uiModuleKey, selected)
-}
-
-/**
  * Builds the role view model used by the roles page and editor.
  */
 function mapApiRoleToRoleRecord(role: RoleApiRecord): RoleRecord {
-  const uiModulePermissions = createEmptyRoleModulePermissions()
-
-  for (const permissionModule of ROLE_PERMISSION_MODULES) {
-    const verbs = role.module_permissions[permissionModule.key]
-
-    if (!verbs?.length) {
-      continue
-    }
-
-    applyBackendModuleToUi(uiModulePermissions, permissionModule.key, verbs)
-  }
+  // Keep exact stored verbs: write alone does not imply create or delete.
+  const grants = normalizeRoleGrants(role.module_permissions, role.access_level)
 
   return {
     id: role.id,
@@ -180,44 +115,21 @@ function mapApiRoleToRoleRecord(role: RoleApiRecord): RoleRecord {
     accessLevel: role.access_level,
     permissionScope: toUiPermissionScope(role.permission_scope),
     rawPermissionScope: role.permission_scope,
-    modulePermissions: uiModulePermissions,
-    rawModulePermissions: role.module_permissions,
-    permissions: flattenRolePermissions(uiModulePermissions),
+    ...grants,
     description: role.description ?? '',
     membersCount: role.members_count ?? 0,
-    members: [],
     createdAt: role.created_at,
     lastUpdated: role.updated_at
   }
 }
 
 /**
- * Rebuilds the outbound module-permission payload while preserving any legacy
- * backend modules the current frontend does not edit yet.
+ * Send only the modules and actions offered by the Free editor.
  */
-function buildRoleModulePermissions(role: RoleRecord | null, values: z.output<typeof roleFormSchema>) {
-  const modulePermissions: Record<string, PermissionKey[]> = {}
-  const mappedBackendModules = new Set<string>(ROLE_PERMISSION_MODULES.map(module => module.key))
+function buildRoleModulePermissions(values: z.output<typeof roleFormSchema>) {
+  const { modulePermissions } = normalizeRoleGrants(values.modulePermissions, values.accessLevel)
 
-  for (const [moduleKey, verbs] of Object.entries(role?.rawModulePermissions ?? {})) {
-    if (mappedBackendModules.has(moduleKey)) {
-      continue
-    }
-
-    modulePermissions[moduleKey] = [...verbs]
-  }
-
-  for (const [uiModuleKey, selectedActions] of Object.entries(values.modulePermissions) as Array<
-    [RolePermissionModuleKey, PermissionKey[]]
-  >) {
-    if (!selectedActions.length) {
-      continue
-    }
-
-    modulePermissions[uiModuleKey] = sortUiModuleActions(uiModuleKey, selectedActions)
-  }
-
-  return modulePermissions
+  return Object.fromEntries(Object.entries(modulePermissions).filter(([, actions]) => actions.length))
 }
 
 /**
@@ -229,12 +141,10 @@ function buildRolePayload(values: unknown, role: RoleRecord | null = null) {
   return {
     key: toApiRoleKey(parsed.key),
     name: parsed.name.trim(),
-    department: null,
-    org_unit_id: parsed.orgUnitId || null,
     status: parsed.status === 'enabled' ? 'active' : 'inactive',
     access_level: parsed.accessLevel,
     permission_scope: toApiPermissionScope(parsed.permissionScope, role?.rawPermissionScope ?? null),
-    module_permissions: buildRoleModulePermissions(role, parsed),
+    module_permissions: buildRoleModulePermissions(parsed),
     description: parsed.description.trim() || null
   }
 }
@@ -300,7 +210,23 @@ export async function createRole(input: unknown): Promise<RoleRecord> {
  * Updates an existing role using its current backend-aware metadata.
  */
 export async function updateRole(role: RoleRecord, input: unknown): Promise<RoleRecord> {
-  const payload = buildRolePayload(input, role)
+  const next = buildRolePayload(input, role)
+
+  // Laravel accepts partial updates. A description edit must not rewrite
+  // assignments or grants (including a concurrent change by another admin).
+  const previous = {
+    key: toApiRoleKey(role.key),
+    name: role.name,
+    status: role.status === 'enabled' ? 'active' : 'inactive',
+    access_level: role.accessLevel,
+    permission_scope: role.rawPermissionScope,
+    module_permissions: buildRoleModulePermissions(role),
+    description: role.description || null
+  }
+
+  const payload = Object.fromEntries(
+    Object.entries(next).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(previous[key as keyof typeof previous]))
+  )
 
   const res = await laravelBrowserClient.put(`/api/v1/roles/${role.id}`, payload)
 
