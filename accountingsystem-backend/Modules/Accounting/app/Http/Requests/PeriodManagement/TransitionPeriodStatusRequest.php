@@ -29,6 +29,7 @@ final class TransitionPeriodStatusRequest extends FormRequest
     {
         return [
             'status' => ['required', new Enum(PeriodStatus::class)],
+            'reason' => ['nullable', 'string', 'max:500'],
         ];
     }
 

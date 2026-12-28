@@ -2,11 +2,9 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableRow } from '@
 
 import type { Decimal as DecimalType } from 'decimal.js'
 
-import { default as DecimalClass } from 'decimal.js'
 
-import { currencyFormatter } from '@/utils/journal-entries/currencyFormatter'
+import { formatReportMoney, ReportDecimal, type ReportAmount, type ReportTransaction } from '@/features/(protected)/accounting/reports/report-money'
 
-import type { AccountTransaction } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
 
 // Props for this functional component
 interface TableProps {
@@ -15,15 +13,15 @@ interface TableProps {
     credit: DecimalType
   } // An object that contains the computed debits and credits
   normalBalance: string
-  openingBalance: number
-  transactionData: AccountTransaction[]
+  openingBalance: ReportAmount
+  transactionData: ReportTransaction[]
 }
 
 function TableView({ totals, normalBalance, openingBalance, transactionData }: TableProps) {
   const endingBalance =
     normalBalance === 'debit'
-      ? openingBalance + totals.debit.minus(totals.credit).toNumber()
-      : openingBalance + totals.credit.minus(totals.debit).toNumber()
+      ? new ReportDecimal(openingBalance).plus(totals.debit.minus(totals.credit))
+      : new ReportDecimal(openingBalance).plus(totals.credit.minus(totals.debit))
 
   return (
     <Table>
@@ -59,7 +57,7 @@ function TableView({ totals, normalBalance, openingBalance, transactionData }: T
           <TableCell>Opening Balance</TableCell>
           <TableCell align='right'>-</TableCell>
           <TableCell align='right'>-</TableCell>
-          <TableCell align='right'>{currencyFormatter.format(openingBalance)}</TableCell>
+          <TableCell align='right'>{formatReportMoney(openingBalance)}</TableCell>
         </TableRow>
 
         {transactionData.map(transaction => (
@@ -68,14 +66,14 @@ function TableView({ totals, normalBalance, openingBalance, transactionData }: T
             <TableCell>{transaction.journalNumber}</TableCell>
             <TableCell>{transaction.description.length ? transaction.description : '-'}</TableCell>
             <TableCell align='right'>
-              {transaction.debit === 0 ? '-' : currencyFormatter.format(new DecimalClass(transaction.debit).toNumber())}
+              {new ReportDecimal(transaction.debit).isZero() ? '-' : formatReportMoney(transaction.debit)}
             </TableCell>
             <TableCell align='right'>
-              {transaction.credit === 0
+              {new ReportDecimal(transaction.credit).isZero()
                 ? '-'
-                : currencyFormatter.format(new DecimalClass(transaction.credit).toNumber())}
+                : formatReportMoney(transaction.credit)}
             </TableCell>
-            <TableCell align='right'>{currencyFormatter.format(transaction.balance)}</TableCell>
+            <TableCell align='right'>{formatReportMoney(transaction.balance)}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -96,9 +94,9 @@ function TableView({ totals, normalBalance, openingBalance, transactionData }: T
           <TableCell component='th' scope='row' colSpan={3}>
             Ending Balance
           </TableCell>
-          <TableCell align='right'>{currencyFormatter.format(totals.debit.toNumber())}</TableCell>
-          <TableCell align='right'>{currencyFormatter.format(totals.credit.toNumber())}</TableCell>
-          <TableCell align='right'>{currencyFormatter.format(endingBalance)}</TableCell>
+          <TableCell align='right'>{formatReportMoney(totals.debit)}</TableCell>
+          <TableCell align='right'>{formatReportMoney(totals.credit)}</TableCell>
+          <TableCell align='right'>{formatReportMoney(endingBalance)}</TableCell>
         </TableRow>
       </TableFooter>
     </Table>

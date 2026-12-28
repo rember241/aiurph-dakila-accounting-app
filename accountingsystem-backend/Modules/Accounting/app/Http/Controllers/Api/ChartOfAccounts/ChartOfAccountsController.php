@@ -5,6 +5,7 @@ namespace Modules\Accounting\Http\Controllers\Api\ChartOfAccounts;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Modules\Accounting\Http\Requests\ChartOfAccounts\IndexAccountRequest;
 use Modules\Accounting\Http\Requests\ChartOfAccounts\StoreAccountRequest;
 use Modules\Accounting\Http\Requests\ChartOfAccounts\UpdateAccountRequest;
@@ -152,16 +153,16 @@ class ChartOfAccountsController extends Controller
     }
 
 
-//    public function codeExists()
-//    {
-//        $request = request();
-//        $code = $request->query('code', '');
-//
-//        return response()->json([
-//            'exists' => $this->accountQueryService->codeExists($code),
-//        ]);
-//
-//    }
+    public function previewCode(Request $request): JsonResponse
+    {
+        $input = $request->validate([
+            'type' => ['required', 'string'],
+            'account_type_id' => ['required', 'integer'],
+            'detail_type_id' => ['required', 'integer'],
+        ]);
+
+        return response()->json(['data' => $this->accountCommandService->previewCode($input)]);
+    }
 
     public function stats(): JsonResponse
     {

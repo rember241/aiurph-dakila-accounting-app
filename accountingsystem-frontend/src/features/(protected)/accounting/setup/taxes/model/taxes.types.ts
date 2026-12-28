@@ -27,6 +27,7 @@ export type TaxColumn = {
   id: string
   name: string
   rate: number
+  journalInputVat: boolean
   isUsed: boolean
   status: TaxStatus
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\User;
+use App\Support\BrowserSession;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -44,6 +45,14 @@ final class ResolveTenantContext
             ], 401), $usedLegacyTenantHeader);
         }
 
+        $browser = BrowserSession::marked($request);
+        if ($conflict = BrowserSession::actorConflict($request, required: $browser)) {
+            return $this->decorateCompatibilityResponse($conflict, $usedLegacyTenantHeader);
+        }
+        if ($browser && ! $request->headers->has('X-Company-ID')) {
+            return $this->decorateCompatibilityResponse(BrowserSession::companyConflict(), $usedLegacyTenantHeader);
+        }
+
         $requestedCompanyId = trim((string)(
             $request->header(TenantRequestContextService::COMPANY_HEADER_NAME)
             ?? $request->header(TenantRequestContextService::HEADER_NAME, '')
@@ -57,6 +66,11 @@ final class ResolveTenantContext
         }
 
         $company = $this->tenantRequestContextService->resolveCurrentForUser($actor);
+        if ($request->headers->has('X-Actor-ID') && $request->headers->has('X-Company-ID')
+            && (!$company || $request->headers->all('X-Company-ID') !== [(string) $company->getKey()]
+                || ($usedLegacyTenantHeader && $request->headers->all(TenantRequestContextService::HEADER_NAME) !== [(string) $company->getKey()]))) {
+            return $this->decorateCompatibilityResponse(BrowserSession::companyConflict(), $usedLegacyTenantHeader);
+        }
         if ($company === null) {
             return $this->decorateCompatibilityResponse(response()->json([
                 'message' => 'Company context not found.',
@@ -66,7 +80,7 @@ final class ResolveTenantContext
         if ($requestedCompanyId !== '' && $requestedCompanyId !== (string) $company->getKey()) {
             return $this->decorateCompatibilityResponse(response()->json([
                 'message' => 'Company switching is no longer supported for this account.',
-            ], 409), $usedLegacyTenantHeader);
+            ], 409, ['X-Session-Changed' => '1']), $usedLegacyTenantHeader);
         }
 
         $request->attributes->set('company_id', (string) $company->getKey());

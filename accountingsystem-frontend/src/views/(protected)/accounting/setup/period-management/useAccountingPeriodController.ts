@@ -1,7 +1,6 @@
 import {
   useCreateFiscalYearMutation,
   useDeleteFiscalYearMutation,
-  useGetCurrentFiscalYearQuery,
   useSetCurrentFiscalYearMutation,
   useUpdateFiscalYearMutation,
   useTransitionPeriodStatusMutation
@@ -10,10 +9,9 @@ import {
 export function useAccountingPeriodController() {
   const createYear = useCreateFiscalYearMutation()
   const setCurrentYear = useSetCurrentFiscalYearMutation()
-  const getCurrentYear = useGetCurrentFiscalYearQuery()
   const setPeriodStatus = useTransitionPeriodStatusMutation()
   const updateFiscalYear = useUpdateFiscalYearMutation()
   const deleteFiscalYear = useDeleteFiscalYearMutation()
 
-  return { createYear, setCurrentYear, getCurrentYear, setPeriodStatus, updateFiscalYear, deleteFiscalYear }
+  return { createYear, setCurrentYear, setPeriodStatus, updateFiscalYear, deleteFiscalYear }
 }

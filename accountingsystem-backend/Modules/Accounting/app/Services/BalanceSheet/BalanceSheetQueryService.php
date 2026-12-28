@@ -8,11 +8,15 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Facades\Excel;
 use Modules\Accounting\Exports\BalanceSheetExport;
+use Modules\Accounting\Exports\ReportSnapshot;
 use Modules\Accounting\Models\ChartOfAccounts\Account;
 use Modules\Accounting\Models\JournalEntries\JournalItem;
 use Modules\Accounting\Models\PeriodManagement\FiscalYear;
+use Modules\Accounting\Services\CashFlow\CashAccountTypes;
 use Modules\Accounting\Services\CurrentTenantContext;
-use Modules\Users\Models\Company;
+use Modules\Accounting\Services\Reconciliation\AccountingDay;
+use Modules\Accounting\Services\Reports\PostedReportLines;
+use Modules\Accounting\Services\Reports\ReportComparison;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 final readonly class BalanceSheetQueryService
@@ -65,10 +69,17 @@ final readonly class BalanceSheetQueryService
             ]]
             : $this->resolveComparisonDates($params);
         $numberOfPeriods = (int) ($params['numberOfPeriods'] ?? 1);
-        $accounts        = $this->getAccountLedgerData($params, $companyId, $comparisonDates, $numberOfPeriods);
+        $accounts        = $this->getAccountLedgerData($params, $companyId, $comparisonDates, $numberOfPeriods, withHistory: ReportSnapshot::requested());
         $data            = $this->buildResponse($params, $accounts, $comparisonDates, $numberOfPeriods, $isComparingSpecificDate);
+        $snapshot = ReportSnapshot::verify(self::class, $params, $data);
 
         $dateText = 'As of ' . Carbon::parse($params['date'])->toFormattedDateString();
+        if ($data['isPartial']) {
+            $dateText .= ' (Partial - selected accounts)';
+            if ($params['fileType'] === 'csv') {
+                $data['labels'][0] .= ' (Partial - selected accounts)';
+            }
+        }
 
         $currentAssets          = collect($data['accounts'])->where('accountType', 'currentAsset');
         $nonCurrentAssets       = collect($data['accounts'])->where('accountType', 'nonCurrentAsset');
@@ -78,7 +89,10 @@ final readonly class BalanceSheetQueryService
 
         return match ($params['fileType']) {
             'pdf' => Pdf::loadView('accounting::balance-sheet.pdf', [
-                'companyName'                => Company::find($companyId)?->name ?? '',
+                'companyName'                => $snapshot->companyName,
+                'currencyReview'             => $snapshot->currencyReview,
+                'earningsComparison'         => $data['earningsComparison'],
+                'isPartial'                  => $data['isPartial'],
                 'dateText'                   => $dateText,
                 'labels'                     => $data['labels'],
                 'currentAssets'              => $currentAssets->toArray(),
@@ -100,7 +114,7 @@ final readonly class BalanceSheetQueryService
 
             'csv', 'xlsx' => Excel::download(new BalanceSheetExport(
                 $params['fileType'],
-                Company::find($companyId)?->name ?? '',
+                $snapshot->companyName,
                 $dateText,
                 $data['labels'],
                 $currentAssets->toArray(),
@@ -116,6 +130,9 @@ final readonly class BalanceSheetQueryService
                 $data['totalLiabilities'],
                 $data['totalEquities'],
                 $data['totalLiabilitiesEquities'],
+                $data['earningsComparison'],
+                $data['isPartial'],
+                currencyReview: $snapshot->currencyReview,
             ), "balance-sheet.{$params['fileType']}"),
         };
     }
@@ -141,7 +158,7 @@ final readonly class BalanceSheetQueryService
         for ($i = 1; $i <= $numberOfPeriods; $i++) {
             $comparisonDate = match ($compareWith) {
                 'period'     => $this->getPreviousPeriodDate($originalDate, $i),
-                'fiscalYear' => $originalDate->copy()->subYears($i)->toDateString(),
+                'fiscalYear' => ReportComparison::previousYearEnd($params['date'], $i),
             };
 
             $dates[] = [
@@ -191,63 +208,44 @@ final readonly class BalanceSheetQueryService
             ->toDateString();
     }
 
-    private function getAccountLedgerData(array $params, string $companyId, array $comparisonDates, int $numberOfPeriods): Collection
+    private function getAccountLedgerData(array $params, string $companyId, array $comparisonDates, int $numberOfPeriods, bool $withHistory = true): Collection
     {
-        // Batch fetch all comparison date balances
-        $comparisonBalances = collect($comparisonDates)
-            ->map(fn ($period) => $this->getDateBalances(
-                $companyId,
-                $params['accountIds'],
-                $period['date'],
-            ));
-
-        return Account::query()
+        $accounts = Account::query()
             ->where('accounts.company_id', $companyId)
             ->whereIn('accounts.id', $params['accountIds'])
             ->select('accounts.id', 'accounts.name', 'accounts.code', 'accounts.normal_balance',
                 'accounts.type', 'accounts.parent_id', 'accounts.is_contra',
                 'account_types.code as account_type_code', 'account_types.name as account_type_name',
+                'owner.code as detail_owner_code',
                 'detail_types.code as detail_type_code', 'detail_types.name as detail_type_name')
             ->leftJoin('account_types', 'account_types.id', '=', 'accounts.account_type_id')
             ->leftJoin('detail_types', 'detail_types.id', '=', 'accounts.detail_type_id')
-            ->leftJoin('journal_items', 'accounts.id', '=', 'journal_items.account_id')
-            ->leftJoin('journal_entries', function ($join) use ($companyId, $params) {
-                $join->on('journal_items.journal_entry_id', '=', 'journal_entries.id')
-                    ->where('journal_entries.company_id', $companyId)
-                    ->where('journal_entries.status', 'posted')
-                    ->where('journal_entries.entry_date', '<=', $params['date']);
-            })
-            ->groupBy('accounts.id', 'accounts.name', 'accounts.code', 'accounts.normal_balance',
-                'accounts.type', 'accounts.parent_id', 'accounts.is_contra',
-                'account_types.code', 'account_types.name', 'detail_types.code', 'detail_types.name')
-            ->selectRaw('
-                SUM(CASE
-                    WHEN journal_items.type = ?
-                    AND journal_entries.id IS NOT NULL
-                    THEN journal_items.amount ELSE 0
-                END) as total_debit,
-                SUM(CASE
-                    WHEN journal_items.type = ?
-                    AND journal_entries.id IS NOT NULL
-                    THEN journal_items.amount ELSE 0
-                END) as total_credit
-            ', ['debit', 'credit'])
+            ->leftJoin('account_types as owner', 'owner.id', '=', 'detail_types.account_type_id')
             ->orderBy('accounts.name')
-            ->get()
-            ->map(function ($account) use ($companyId, $params, $comparisonDates, $comparisonBalances, $numberOfPeriods) {
-                $transactions = $this->getTransactions($companyId, $account->id, $params['date']);
+            ->orderBy('accounts.id')->get();
+        $query = PostedReportLines::query($companyId, $accounts->pluck('id')->all());
+        $comparisonBalances = collect($comparisonDates)->map(fn ($period) => PostedReportLines::balances(
+            (clone $query)->where(AccountingDay::column('journal_entries.entry_date'), '<=', $period['date'])
+        ));
+        $query->where(AccountingDay::column('journal_entries.entry_date'), '<=', $params['date']);
+        $histories = $withHistory ? PostedReportLines::histories($query) : collect();
+        $balances = $withHistory ? collect() : PostedReportLines::balances($query);
+        // A selected posting leaf may inherit its cash marker from an unselected ancestor.
+        $cash = array_flip(CashAccountTypes::cashAccountIds(CashAccountTypes::chart($companyId)));
 
-                $accountType = $this->resolveAccountType($account);
+        return $accounts
+            ->map(function ($account) use ($histories, $balances, $params, $comparisonDates, $comparisonBalances, $numberOfPeriods, $cash) {
+                $debitPositive = $account->type === 'asset';
+                $transactions = PostedReportLines::running($histories->pull($account->id, collect()), $debitPositive);
 
-                $debit   = (string) ($account->total_debit ?? '0.0');
-                $credit  = (string) ($account->total_credit ?? '0.0');
-                $balance = $account->normal_balance === 'debit'
-                    ? bcsub($debit, $credit, 2)
-                    : bcsub($credit, $debit, 2);
+                $accountType = $this->resolveAccountType($account, isset($cash[$account->id]));
+
+                $balance = $transactions->last()['balance']
+                    ?? PostedReportLines::signed($balances->get($account->id, '0.00'), $debitPositive);
 
                 // Build previousBalances from most recent to oldest
                 $previousBalances = $comparisonBalances
-                    ->map(fn ($dateBalances) => $dateBalances->get($account->id) ?? '0.0')
+                    ->map(fn ($period) => PostedReportLines::signed($period->get($account->id, '0.00'), $debitPositive))
                     ->values()
                     ->all();
 
@@ -264,7 +262,7 @@ final readonly class BalanceSheetQueryService
                     'isContra'      => $account->is_contra,
                     'normalBalance' => $account->normal_balance,
                     'balance'       => $balance,
-                    'transactions'  => $this->attachRunningBalance($transactions, $account),
+                    'transactions'  => $transactions,
                 ];
 
                 if (!empty($comparisonDates))
@@ -283,108 +281,39 @@ final readonly class BalanceSheetQueryService
     }
 
     /**
-     * Fetches balances for all accounts as of a specific date
-     */
-    private function getDateBalances(string $companyId, array $accountIds, string $date): Collection
-    {
-        return JournalItem::query()
-            ->whereIn('journal_items.account_id', $accountIds)
-            ->join('journal_entries', 'journal_items.journal_entry_id', '=', 'journal_entries.id')
-            ->join('accounts', 'journal_items.account_id', '=', 'accounts.id')
-            ->where('journal_entries.company_id', $companyId)
-            ->where('journal_entries.status', 'posted')
-            ->where('journal_entries.entry_date', '<=', $date)
-            ->groupBy('journal_items.account_id', 'accounts.normal_balance')
-            ->select('journal_items.account_id', 'accounts.normal_balance')
-            ->selectRaw('
-                SUM(CASE WHEN journal_items.type = ? THEN journal_items.amount ELSE 0 END) as total_debit,
-                SUM(CASE WHEN journal_items.type = ? THEN journal_items.amount ELSE 0 END) as total_credit
-            ', ['debit', 'credit'])
-            ->get()
-            ->mapWithKeys(fn ($row) => [
-                $row->account_id => $row->normal_balance === 'debit'
-                    ? bcsub((string) $row->total_debit, (string) $row->total_credit, 2)
-                    : bcsub((string) $row->total_credit, (string) $row->total_debit, 2)
-            ]);
-    }
-
-    private function getTransactions(string $companyId, string $accountId, string $date): Collection
-    {
-        return JournalItem::where('account_id', $accountId)
-            ->join('journal_entries', 'journal_items.journal_entry_id', '=', 'journal_entries.id')
-            ->where('journal_entries.company_id', $companyId)
-            ->where('journal_entries.status', 'posted')
-            ->where('journal_entries.entry_date', '<=', $date)
-            ->select(
-                'journal_entries.id',
-                'journal_entries.entry_date',
-                'journal_entries.prefix',
-                'journal_entries.entry_number',
-                'journal_items.description',
-                'journal_items.type',
-                'journal_items.amount',
-            )
-            ->orderBy('journal_entries.entry_date', 'asc')
-            ->orderBy('journal_entries.created_at', 'asc')
-            ->get();
-    }
-
-    /**
      * Resolves statement presentation groups from stable account lookup metadata.
      *
-     * The canonical chart is flat, so parent names cannot determine whether an
-     * account is current or non-current. Account type/detail type codes remain
-     * valid even when companies rename or rearrange their chart hierarchy.
+     * Explicit non-current metadata takes precedence over legacy cash markers.
      */
-    private function resolveAccountType(Account $account): string
+    private function resolveAccountType(Account $account, bool $cash): string
     {
         $accountType = strtolower(trim((string) ($account->account_type_code ?? $account->account_type_name ?? '')));
         $detailType = strtolower(trim((string) ($account->detail_type_code ?? $account->detail_type_name ?? '')));
+        $detailOwner = strtolower(trim((string) $account->detail_owner_code));
 
-        $isNonCurrent = str_contains($accountType, 'non-current')
-            || str_contains($accountType, 'noncurrent')
-            || str_contains($accountType, 'fixed')
-            || in_array($detailType, ['property-plant-and-equipment', 'accumulated-depreciation'], true);
-        $isCurrent = !$isNonCurrent && (str_contains($accountType, 'current') || str_contains($detailType, 'current'));
+        if ($account->type === 'asset') {
+            foreach ([$accountType, $detailType, $detailOwner] as $code) {
+                if (CashAccountTypes::isNonCurrent($code)) {
+                    return 'nonCurrentAsset';
+                }
+            }
+            $current = $cash || str_contains($accountType, 'current') || str_contains($detailType, 'current')
+                || in_array($detailType, CashAccountTypes::REPORT_DETAIL_CODES, true)
+                || array_intersect([$accountType, $detailType, $detailOwner], CashAccountTypes::CURRENT_NON_CASH);
 
-        return match (true) {
-            $account->type === 'asset' && $isCurrent => 'currentAsset',
-            $account->type === 'asset' && $isNonCurrent => 'nonCurrentAsset',
-            $account->type === 'asset' && in_array($detailType, [
-                'cash-on-hand-and-in-banks',
-                'receivables',
-                'prepayments-and-other-current-assets',
-                'advances',
-            ], true) => 'currentAsset',
-            $account->type === 'asset' => 'nonCurrentAsset',
-            $account->type === 'liability' && $isNonCurrent => 'nonCurrentLiability',
-            $account->type === 'liability' => 'currentLiability',
-            default => 'equity',
-        };
-    }
+            return $current ? 'currentAsset' : 'nonCurrentAsset';
+        }
 
-    private function attachRunningBalance(Collection $transactions, Account $account): Collection
-    {
-        $runningBalance = '0.0';
+        if ($account->type === 'liability') {
+            $isNonCurrent = str_contains($accountType, 'non-current')
+                || str_contains($accountType, 'noncurrent')
+                || str_contains($accountType, 'fixed')
+                || in_array($detailType, ['property-plant-and-equipment', 'accumulated-depreciation'], true);
 
-        return $transactions->map(function ($transaction) use (&$runningBalance, $account) {
-            $debit  = $transaction->type === 'debit'  ? (string) $transaction->amount : '0.0';
-            $credit = $transaction->type === 'credit' ? (string) $transaction->amount : '0.0';
+            return $isNonCurrent ? 'nonCurrentLiability' : 'currentLiability';
+        }
 
-            $account->normal_balance === 'debit'
-                ? $runningBalance = bcadd($runningBalance, bcsub($debit, $credit, 2), 2)
-                : $runningBalance = bcadd($runningBalance, bcsub($credit, $debit, 2), 2);
-
-            return [
-                'id'            => $transaction->id,
-                'date'          => $transaction->entry_date,
-                'journalNumber' => $transaction->prefix . '-' . str_pad($transaction->entry_number, 4, '0', STR_PAD_LEFT),
-                'description'   => $transaction->description ?? '',
-                'debit'         => $debit,
-                'credit'        => $credit,
-                'balance'       => $runningBalance,
-            ];
-        });
+        return 'equity';
     }
 
     /**
@@ -399,13 +328,14 @@ final readonly class BalanceSheetQueryService
     ): array
     {
         $companyId = $this->currentTenantContext->companyId();
-        $currentEarningsTotals = $this->computeCurrentEarningsTotalsArray(
-            $companyId,
-            $params,
-            $comparisonDates,
-            $numberOfPeriods,
-            $isComparingSpecificDate
+        $earnings = array_map(
+            fn (string $date) => $this->earningsAsOf($companyId, $date),
+            [$params['date'], ...array_column($comparisonDates, 'date')]
         );
+        $currentEarningsTotals = array_column($earnings, 'currentEarnings');
+        if (($numberOfPeriods === 1 || $isComparingSpecificDate) && !empty($comparisonDates)) {
+            $currentEarningsTotals[] = bcsub($currentEarningsTotals[0], $currentEarningsTotals[1], 2);
+        }
         $accounts = $accounts
             ->push($this->buildCurrentEarningsRow($currentEarningsTotals, !empty($comparisonDates)))
             ->values();
@@ -426,7 +356,20 @@ final readonly class BalanceSheetQueryService
         $totalLiabilities         = $this->addTotalsArrays($totalCurrentLiabilities, $totalNonCurrentLiabilities);
         $totalLiabilitiesEquities = $this->addTotalsArrays($totalLiabilities, $totalEquities);
 
+        // Posted closing entries already reduce prior P&L and increase posted equity.
+        // Compare only the remaining net P&L, never add it to the statement itself.
+        foreach ($earnings as $index => $period) {
+            $earnings[$index]['reportedEquity'] = $totalEquities[$index];
+            $earnings[$index]['equityIncludingUnclosedPrior'] = $period['unclosedPriorEarnings'] === null
+                ? null
+                : bcadd($totalEquities[$index], $period['unclosedPriorEarnings'], 2);
+        }
+
         return [
+            'isPartial' => Account::query()->forCompany($companyId)
+                ->where('is_posting', true)->whereIn('type', ['asset', 'liability', 'equity'])
+                ->whereNotIn('id', $params['accountIds'])->exists(),
+            'earningsComparison' => $earnings,
             'labels'                     => $this->buildLabels($params, $comparisonDates, $numberOfPeriods, $isComparingSpecificDate),
             'accounts'                   => $accounts->values(),
             'totalCurrentAssets'         => $totalCurrentAssets,
@@ -471,65 +414,38 @@ final readonly class BalanceSheetQueryService
         return $row;
     }
 
-    /**
-     * @param array<int, array{label:string,date:string}> $comparisonDates
-     * @return array<int, string>
-     */
-    private function computeCurrentEarningsTotalsArray(
-        string $companyId,
-        array $params,
-        array $comparisonDates,
-        int $numberOfPeriods,
-        bool $isComparingSpecificDate
-    ): array {
-        $currentTotal = $this->computeCurrentEarningsAsOf($companyId, $params['date']);
-        $totals = [$currentTotal];
-
-        foreach ($comparisonDates as $period) {
-            $totals[] = $this->computeCurrentEarningsAsOf($companyId, $period['date']);
-        }
-
-        if (($numberOfPeriods === 1 || $isComparingSpecificDate) && !empty($comparisonDates)) {
-            $totals[] = bcsub($currentTotal, $totals[1], 2);
-        }
-
-        return $totals;
-    }
-
-    private function computeCurrentEarningsAsOf(string $companyId, string $date): string
+    private function earningsAsOf(string $companyId, string $date): array
     {
-        $fiscalYearStartDate = FiscalYear::query()
+        $matches = FiscalYear::query()
             ->forCompany($companyId)
-            ->whereDate('start_date', '<=', $date)
-            ->whereDate('end_date', '>=', $date)
-            ->orderByDesc('start_date')
-            ->value('start_date');
+            ->where(AccountingDay::column('start_date'), '<=', $date)
+            ->where(AccountingDay::column('end_date'), '>=', $date)
+            ->toBase()->limit(2)->get(['start_date', 'end_date']);
+        $year = $matches->count() === 1 ? $matches->first() : null;
+        $fiscalYearStartDate = $year && AccountingDay::stored($year->end_date)
+            ? AccountingDay::stored($year->start_date) : null;
 
-        $query = JournalItem::query()
+        $net = '-('.PostedReportLines::NET_DEBIT_CENTS.')';
+        $row = JournalItem::query()
             ->join('journal_entries', 'journal_items.journal_entry_id', '=', 'journal_entries.id')
             ->join('accounts', 'journal_items.account_id', '=', 'accounts.id')
+            ->where('accounts.company_id', $companyId)
             ->where('journal_entries.company_id', $companyId)
             ->where('journal_entries.status', 'posted')
-            ->whereDate('journal_entries.entry_date', '<=', $date)
-            ->whereIn('accounts.type', ['revenue', 'expense']);
-
-        if ($fiscalYearStartDate !== null) {
-            $query->whereDate('journal_entries.entry_date', '>=', $fiscalYearStartDate);
-        }
-
-        $row = $query
-            ->selectRaw("
-                SUM(CASE
-                    WHEN accounts.type = 'revenue' AND journal_items.type = 'credit' THEN journal_items.amount
-                    WHEN accounts.type = 'revenue' AND journal_items.type = 'debit' THEN -journal_items.amount
-                    WHEN accounts.type = 'expense' AND journal_items.type = 'debit' THEN -journal_items.amount
-                    WHEN accounts.type = 'expense' AND journal_items.type = 'credit' THEN journal_items.amount
-                    ELSE 0
-                END) as current_earnings
-            ")
+            ->where(AccountingDay::column('journal_entries.entry_date'), '<=', $date)
+            ->whereIn('accounts.type', ['revenue', 'expense'])
+            ->selectRaw("SUM(CASE WHEN journal_entries.entry_date < ? THEN 0 ELSE $net END) AS current_earnings,
+                         SUM(CASE WHEN journal_entries.entry_date < ? THEN $net ELSE 0 END) AS prior_earnings",
+                [$fiscalYearStartDate, $fiscalYearStartDate])
             ->first();
 
-        return number_format(round((float) ($row?->current_earnings ?? 0), 2), 2, '.', '');
+        // Without a unique year, retain cumulative earnings and withhold the prior/current split.
+        return [
+            'date' => $date,
+            'fiscalYearStart' => $fiscalYearStartDate,
+            'currentEarnings' => PostedReportLines::fromCents($row->current_earnings),
+            'unclosedPriorEarnings' => $fiscalYearStartDate === null ? null : PostedReportLines::fromCents($row->prior_earnings),
+        ];
     }
 
     /**

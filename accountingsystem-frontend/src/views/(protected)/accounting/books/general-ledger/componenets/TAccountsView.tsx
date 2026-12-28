@@ -1,12 +1,11 @@
 import { Box, Stack, Typography } from '@mui/material'
 import type { Decimal } from 'decimal.js'
 
-import type { AccountTransaction } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
-import { currencyFormatter } from '@/utils/journal-entries/currencyFormatter'
+import { formatReportMoney, ReportDecimal, type ReportTransaction } from '@/features/(protected)/accounting/reports/report-money'
 
 type TAccountsViewProps = {
   totals: { debit: Decimal; credit: Decimal }
-  transactionData: AccountTransaction[]
+  transactionData: ReportTransaction[]
 }
 
 const sides = [
@@ -18,7 +17,7 @@ function TAccountsView({ totals, transactionData }: TAccountsViewProps) {
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
       {sides.map(({ key, title, totalLabel }) => {
-        const entries = transactionData.filter(transaction => transaction[key] !== 0)
+        const entries = transactionData.filter(transaction => !new ReportDecimal(transaction[key]).isZero())
 
         return (
           <Box
@@ -59,7 +58,7 @@ function TAccountsView({ totals, transactionData }: TAccountsViewProps) {
                     <Typography variant='caption' color='text.secondary'>{transaction.journalNumber}</Typography>
                   </Box>
                   <Typography variant='body2' sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                    {currencyFormatter.format(transaction[key])}
+                    {formatReportMoney(transaction[key])}
                   </Typography>
                 </Stack>
               ))}
@@ -72,7 +71,7 @@ function TAccountsView({ totals, transactionData }: TAccountsViewProps) {
             >
               <Typography variant='body2' fontWeight={700}>{totalLabel}</Typography>
               <Typography variant='body2' sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                {currencyFormatter.format(totals[key].toNumber())}
+                {formatReportMoney(totals[key])}
               </Typography>
             </Stack>
           </Box>

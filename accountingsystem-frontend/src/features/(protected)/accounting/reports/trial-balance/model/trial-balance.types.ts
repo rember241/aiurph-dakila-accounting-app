@@ -1,5 +1,5 @@
+import type { ReportAmount, ReportTransaction } from '@/features/(protected)/accounting/reports/report-money'
 import type {
-  AccountTransaction,
   CoreType
 } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
 
@@ -19,7 +19,7 @@ export type TrialBalanceAccount = {
   type: CoreType
   isContra: boolean
   normalBalance: 'debit' | 'credit'
-  debit: number
-  credit: number
-  transactions: AccountTransaction[]
+  debit: ReportAmount
+  credit: ReportAmount
+  transactions: ReportTransaction[]
 }

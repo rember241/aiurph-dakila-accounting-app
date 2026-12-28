@@ -12,11 +12,8 @@ class JournalItem extends Model
 {
     use HasUuids;
 
-    /**
-     * Automatically cast 'rate' column into a float
-     */
     protected $casts = [
-        'rate' => 'float',
+        'is_generated_input_vat' => 'boolean',
     ];
 
     /**
@@ -26,6 +23,7 @@ class JournalItem extends Model
         'journal_entry_id',
         'account_id',
         'tax_id',
+        'is_generated_input_vat',
         'description',
         'type',
         'amount',
@@ -50,7 +48,8 @@ class JournalItem extends Model
     /**
      * One journal item can only reference one tax rate
      */
-    public function tax(): BelongsTo {
+    public function tax(): BelongsTo
+    {
         return $this->belongsTo(Tax::class)->withTrashed();
     }
 }

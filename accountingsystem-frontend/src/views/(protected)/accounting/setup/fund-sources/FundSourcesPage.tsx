@@ -1,57 +1,104 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+
+import Link from 'next/link'
 
 import { toast, ToastContainer } from 'react-toastify'
-import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Paper } from '@mui/material'
+import {
+  Alert,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  Paper,
+  Stack
+} from '@mui/material'
 
 import type { GridPaginationModel, GridSortModel } from '@mui/x-data-grid'
 
+import { useCurrentTenantAccess } from '@/features/auth/access/components/CurrentTenantAccessProvider'
+import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
+import { useSetupReadCompanyId } from '@/features/(protected)/accounting/setup/setup-company'
+
 import CustomPageHeader from '@components/app/CustomPageHeader'
-import CustomDrawer from '@components/app/CustomDrawer'
+import CustomDrawer from '@components/app/Accounting/CustomDrawer'
 import {
   useCreateFundSourceMutation,
   useDeleteFundSourceMutation,
   useEditFundSourceMutation,
   useFundSourcesQuery
 } from '@/features/(protected)/accounting/setup/fund-sources/api/fund-sources.queries'
+import { fundSourceError } from '@/features/(protected)/accounting/setup/fund-sources/api/fund-sources.api'
 import getFundSourceColumns from '@views/(protected)/accounting/setup/fund-sources/components/FundSourceColumns'
 import FundSourceForm from '@views/(protected)/accounting/setup/fund-sources/components/FundSourceForm'
+import FundSourceActivityDrawer from '@views/(protected)/accounting/setup/fund-sources/components/FundSourceActivityDrawer'
 
 import CustomTable from '@components/app/CustomTable'
 import type {
   FundSourceColumn,
   FundSourceStatus,
-  FundSourceSubmitValues,
-  ModifiedFundSource
+  FundSourceSubmitValues
 } from '@/features/(protected)/accounting/setup/fund-sources/model/fund-sources.types'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
-import FilterTabs, { ACTIVE_STATUS_FILTERS } from '@components/app/FilterTabs'
-import FilterSearchField from '@components/app/FilterSearchField'
+import { ACTIVE_STATUS_FILTERS } from '@components/app/Accounting/FilterTabs'
+import StatusFilters from '@components/app/StatusFilters'
 import PromptUserCard from '@components/app/Accounting/PromptUserCard'
 
 function FundSourcesPage() {
+  const companyId = useSetupReadCompanyId([APP_ABILITIES.accountingRead, APP_ABILITIES.journalRead])
+
+  if (!companyId) return <Alert severity='info'>Fund sources require access to the active company.</Alert>
+
+  return <CompanyFundSourcesPage key={companyId} />
+}
+
+function CompanyFundSourcesPage() {
+  const { can } = useCurrentTenantAccess()
+  const canCreate = can(APP_ABILITIES.accountingCreate)
+  const canEdit = can(APP_ABILITIES.accountingWrite)
+  const canDelete = can(APP_ABILITIES.accountingDelete)
+
   // Fund source drawer state
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false)
 
-  // Confirmation modal states
-  const [isEditModalOpen, setIsEditModalOpen] = useState<boolean>(false)
-  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState<boolean>(false)
+  // Remounts the form so a previous create/edit never leaks into the next open
+  const [formKey, setFormKey] = useState<number>(0)
 
-  // The selected fund source to edit or delete
+  // A delete can finish after dismissal while another fund is open for editing.
+  const [deleting, setDeleting] = useState<FundSourceColumn | null>(null)
+  const register = useRef<HTMLDivElement>(null)
+  const newFundButton = useRef<HTMLButtonElement>(null)
+  const closeDeleteButton = useRef<HTMLButtonElement>(null)
+
   const [selectedFundSource, setSelectedFundSource] = useState<FundSourceColumn | null>(null)
 
-  // The modified data of the fund source to be edited
-  const [modifiedFundSourceValues, setModifiedFundSourceValues] = useState<FundSourceSubmitValues | null>(null)
+  // The fund source whose read-only activity drawer is open
+  const [activityFundSource, setActivityFundSource] = useState<FundSourceColumn | null>(null)
 
   // For submitting a new fund source
-  const { mutateAsync: createFundSource, isPending: isCreateFundSourcePending } = useCreateFundSourceMutation()
+  const {
+    mutateAsync: createFundSource,
+    isPending: isCreateFundSourcePending,
+    error: createFundSourceError
+  } = useCreateFundSourceMutation()
 
   // For editing a fund source
-  const { mutateAsync: editFundSource, isPending: isEditFundSourcePending } = useEditFundSourceMutation()
+  const {
+    mutateAsync: editFundSource,
+    isPending: isEditFundSourcePending,
+    error: editFundSourceError
+  } = useEditFundSourceMutation()
 
   // For deleting a fund source
-  const { mutateAsync: deleteFundSource, isPending: isDeleteFundSourcePending } = useDeleteFundSourceMutation()
+  const {
+    mutateAsync: deleteFundSource,
+    isPending: isDeleteFundSourcePending,
+    variables: submittedFundId,
+    isSuccess: deleted
+  } = useDeleteFundSourceMutation()
 
   // For searching
   const [searchText, setSearchText] = useState<string>('')
@@ -72,22 +119,42 @@ function FundSourcesPage() {
   // Return the user to the first page in the table when searching, sorting, or filtering
   useEffect(() => {
     setPaginationModel(prev => ({ ...prev, page: 0 }))
-  }, [searchText, sortModel[0]?.sort, sortModel[0]?.field])
+  }, [searchText, status, sortModel])
+
+  // Retire a used fund source without breaking its journal history
+  const handleDeactivate = useCallback(
+    async (fundSourceRow: FundSourceColumn) => {
+      if (!canEdit || isEditFundSourcePending) return
+
+      try {
+        await editFundSource({
+          id: fundSourceRow.id,
+          data: { name: fundSourceRow.name, status: 'inactive' }
+        })
+        toast.success('Fund source set to inactive')
+      } catch (error) {
+        toast.error(fundSourceError(error, 'Error updating fund source'))
+      }
+    },
+    [canEdit, editFundSource, isEditFundSourcePending]
+  )
 
   // Load the fund source columns
   const columns = useMemo(
     () =>
       getFundSourceColumns({
-        onEdit: fundSourceRow => {
-          setSelectedFundSource(fundSourceRow)
-          setIsDrawerOpen(true)
-        },
-        onDelete: fundSourceRow => {
-          setSelectedFundSource(fundSourceRow)
-          setIsDeleteModalOpen(true)
-        }
+        onEdit: canEdit
+          ? fundSourceRow => {
+              setSelectedFundSource(fundSourceRow)
+              setIsDrawerOpen(true)
+            }
+          : undefined,
+        onDelete: canDelete ? setDeleting : undefined,
+        deleting: isDeleteFundSourcePending,
+        onDeactivate: canEdit ? handleDeactivate : undefined,
+        onViewActivity: fundSourceRow => setActivityFundSource(fundSourceRow)
       }),
-    []
+    [canEdit, canDelete, handleDeactivate, isDeleteFundSourcePending]
   )
 
   // Fetch fund sources
@@ -101,75 +168,73 @@ function FundSourcesPage() {
     order: sortModel[0]?.sort?.toString() ?? 'asc'
   })
 
-  // Function to close the edit drawer and edit modal confirmation
+  // Function to close the fund source drawer
   const handleClose = () => {
     setIsDrawerOpen(false)
     setSelectedFundSource(null)
-    setModifiedFundSourceValues(null)
+    setFormKey(key => key + 1)
   }
 
   // Function to handle submission of a new fund source
   const handleCreate = async (newFundSource: FundSourceSubmitValues) => {
-    await toast.promise(createFundSource(newFundSource), {
-      pending: 'Saving fund source...',
-      success: 'Fund source created!',
-      error: {
-        render: ({ data }: { data: any }) => {
-          const backendMessage = data?.response?.data?.message
+    if (!canCreate) return
 
-          return backendMessage ?? `Error saving fund source`
-        }
-      }
-    })
-
-    handleClose()
+    try {
+      await createFundSource(newFundSource)
+      toast.success('Fund source created!')
+      handleClose()
+    } catch (error) {
+      toast.error(fundSourceError(error, 'Error saving fund source'))
+    }
   }
 
   // Function to handle editing of fund source
   const handleEdit = async (fundSourceData: FundSourceSubmitValues) => {
-    if (selectedFundSource) {
-      const modifiedFundSource: ModifiedFundSource = {
+    if (!canEdit || !selectedFundSource) return
+
+    try {
+      await editFundSource({
         id: selectedFundSource.id,
         data: fundSourceData
-      }
-
-      await toast.promise(editFundSource(modifiedFundSource), {
-        pending: 'Modifying fund source...',
-        success: 'Fund source edited successfully!',
-        error: {
-          render: ({ data }: { data: any }) => {
-            const backendMessage = data?.response?.data?.message
-
-            return backendMessage ?? `Error editing fund source`
-          }
-        }
       })
-
+      toast.success('Fund source updated')
       handleClose()
+    } catch (error) {
+      toast.error(fundSourceError(error, 'Error editing fund source'))
     }
   }
 
-  // Function to handle deletion of fund source
+  const restoreRegisterFocus = useCallback(() => {
+    // The grid can keep a deleted row mounted for one more render. Move off
+    // that exact trigger before it disappears, but leave a new editor alone.
+    const active = document.activeElement
+
+    const onRemovedRow = (isDeleteFundSourcePending || deleted) &&
+      submittedFundId && active?.getAttribute('data-delete-fund') === submittedFundId
+
+    if (active === document.body || onRemovedRow) (register.current ?? newFundButton.current)?.focus()
+  }, [submittedFundId, isDeleteFundSourcePending, deleted])
+
+  useEffect(() => {
+    // A dismissed dialog can finish deleting its trigger after the exit animation.
+    if (deleted) restoreRegisterFocus()
+  }, [deleted, restoreRegisterFocus])
+
   const handleDelete = async () => {
-    if (selectedFundSource) {
-      await toast.promise(deleteFundSource(selectedFundSource.id), {
-        pending: 'Deleting fund source...',
-        success: 'Fund source deleted successfully!',
-        error: {
-          render: ({ data }: { data: any }) => {
-            const backendMessage = data?.response?.data?.message
+    if (!canDelete || !deleting || deleting.usageCount > 0 || isDeleteFundSourcePending) return
 
-            return backendMessage ?? `Error deleting fund source`
-          }
-        }
-      })
-
-      setIsDeleteModalOpen(false)
-      setSelectedFundSource(null)
+    try {
+      // Keep Escape inside the dialog when the submit button becomes disabled.
+      closeDeleteButton.current?.focus()
+      await deleteFundSource(deleting.id)
+      toast.success('Fund source deleted successfully!')
+      setDeleting(null)
+    } catch (error) {
+      toast.error(fundSourceError(error, 'Error deleting fund source'))
     }
   }
 
-  const filtersDisabled = fundSources?.data?.data?.length === 0 && !areFiltersApplied
+  const filtersDisabled = fundSources.data?.meta.total === 0 && !areFiltersApplied && !fundSources.isPlaceholderData
 
   return (
     <>
@@ -179,65 +244,103 @@ function FundSourcesPage() {
       {/* Fund Source Header */}
       <CustomPageHeader
         title='Fund Sources'
-        description='Define and manage the different sources of funds used for accounting transactions'
+        description='Label the purpose or restriction behind each entry. Fund sources complement cash and equity accounts and keep transactions reportable by fund.'
       >
-        <Button
-          variant={'contained'}
-          size={'medium'}
-          startIcon={<i className={'bx-plus'} />}
-          onClick={() => {
-            setSelectedFundSource(null)
-            setIsDrawerOpen(true)
-          }}
-        >
-          New Fund Source
-        </Button>
+        <Stack direction='row' gap={2} flexWrap='wrap' sx={{ flexShrink: 0, '& .MuiButton-root': { minHeight: 44 } }}>
+          {can(APP_ABILITIES.accountingRead) && (
+            <Button
+              component={Link}
+              href='/accounting/reports/fund-overview'
+              prefetch={false}
+              variant='outlined'
+              startIcon={<i className='bx-wallet' aria-hidden />}
+              sx={{ color: 'var(--primary-action-color)' }}
+            >
+              Fund Overview
+            </Button>
+          )}
+          {canCreate && (
+            <Button
+              ref={newFundButton}
+              variant='contained'
+              startIcon={<i className='bx-plus' aria-hidden />}
+              onClick={() => {
+                setSelectedFundSource(null)
+                setIsDrawerOpen(true)
+              }}
+            >
+              New Fund Source
+            </Button>
+          )}
+        </Stack>
       </CustomPageHeader>
 
       {/* New Fund Source Drawer */}
       <CustomDrawer
         width={450}
-        open={isDrawerOpen}
+        open={isDrawerOpen && (selectedFundSource ? canEdit : canCreate)}
+        showCloseButton={!isCreateFundSourcePending && !isEditFundSourcePending}
         onClose={handleClose}
         title={selectedFundSource ? 'Edit Fund Source' : 'Create Fund Source'}
-        subtitle={selectedFundSource ? 'Modify the details of this fund source' : 'Define a new fund source'}
+        subtitle={
+          selectedFundSource
+            ? 'Rename or deactivate this fund source. Renames keep the same record and all linked entries.'
+            : 'Define a new fund source for tagging and reporting'
+        }
       >
         <FundSourceForm
+          key={`${selectedFundSource?.id ?? 'new'}-${formKey}`}
           onCreate={handleCreate}
           handleClose={handleClose}
           fundSourceToEdit={selectedFundSource}
           isSubmitting={isCreateFundSourcePending || isEditFundSourcePending}
-          onEdit={modifiedFundSource => {
-            if (selectedFundSource?.isUsed) {
-              setModifiedFundSourceValues(modifiedFundSource)
-              setIsEditModalOpen(true)
-            } else {
-              handleEdit(modifiedFundSource)
-            }
-          }}
+          errorText={
+            createFundSourceError
+              ? fundSourceError(createFundSourceError, 'Could not create the fund source.')
+              : editFundSourceError
+                ? fundSourceError(editFundSourceError, 'Could not update the fund source.')
+                : null
+          }
+          onEdit={handleEdit}
         />
       </CustomDrawer>
 
-      <Paper sx={{ mb: 5, pt: 2 }}>
-        <FilterTabs
-          label='Fund source status'
-          value={status}
-          onChange={setStatus}
-          options={ACTIVE_STATUS_FILTERS}
-          disabled={filtersDisabled}
-        />
-        <div className='p-3 sm:p-5'>
-          <FilterSearchField
-            label='Search fund sources'
-            placeholder='Search by fund source name'
-            disabled={filtersDisabled}
-            value={searchText}
-            onChange={setSearchText}
-          />
-        </div>
-      </Paper>
+      {/* Read-only posted activity for the selected fund source */}
+      <FundSourceActivityDrawer
+        key={activityFundSource?.id ?? 'closed'}
+        fundSource={activityFundSource}
+        open={!!activityFundSource}
+        onClose={() => setActivityFundSource(null)}
+      />
 
-      {fundSources?.data?.data?.length === 0 && !areFiltersApplied ? (
+      <StatusFilters
+        mb={4}
+        label='Fund source status'
+        value={status}
+        onChange={setStatus}
+        options={ACTIVE_STATUS_FILTERS}
+        disabled={filtersDisabled}
+        search={{
+          label: 'Search fund sources',
+          placeholder: 'Search by fund source name',
+          value: searchText,
+          onChange: setSearchText
+        }}
+        onReset={
+          searchText || status
+            ? () => {
+                setSearchText('')
+                setStatus('')
+              }
+            : undefined
+        }
+      />
+
+      {fundSources.isError ? (
+        <Alert severity='error' action={<Button onClick={() => void fundSources.refetch()}>Retry</Button>}>
+          Unable to load fund sources.
+        </Alert>
+      ) : canCreate && filtersDisabled ? (
         <PromptUserCard
           icon='bx-wallet-alt'
           mainText='No fund sources found'
@@ -251,16 +354,23 @@ function FundSourcesPage() {
       ) : (
         <>
           {/* Table Section */}
-          <Paper>
+          <Paper
+            ref={register}
+            tabIndex={-1}
+            role='region'
+            aria-label='Fund source register'
+            sx={{ '&:focus-visible': { outline: '2px solid var(--primary-action-color)' } }}
+          >
             <CustomTable
+              aria-label='Fund sources'
               columns={columns}
               sortingMode='server'
               sortModel={sortModel}
               paginationMode='server'
-              loading={fundSources.isFetching}
+              loading={fundSources.isFetching || searchText !== debouncedSearchText}
               onSortModelChange={setSortModel}
               paginationModel={paginationModel}
-              rows={fundSources?.data?.data ?? []}
+              rows={fundSources.isPlaceholderData || searchText !== debouncedSearchText ? [] : (fundSources.data?.data ?? [])}
               onPaginationModelChange={setPaginationModel}
               rowCount={fundSources?.data?.meta.total ?? 0}
             />
@@ -268,78 +378,28 @@ function FundSourcesPage() {
         </>
       )}
 
-      {/* Edit Confirmation Modal */}
-      <Dialog disableEscapeKeyDown open={isEditModalOpen} onClose={() => setIsEditModalOpen(false)}>
-        <DialogTitle>Confirm Update</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            <span style={{ fontWeight: 'bold', textDecoration: 'underline' }}>
-              This fund source has been used in previous transactions.
-            </span>{' '}
-            Editing it will archive the current record and create a new one with your changes. This ensures that
-            existing transactions referencing this fund source remain consistent.
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button
-            key='cancel-edit'
-            color='secondary'
-            onClick={() => {
-              setModifiedFundSourceValues(null)
-              setIsEditModalOpen(false)
-            }}
-          >
-            Cancel
-          </Button>
-          <Button
-            key='confirm-edit'
-            variant='contained'
-            onClick={() => {
-              setIsEditModalOpen(false)
-              handleEdit(modifiedFundSourceValues as FundSourceSubmitValues)
-            }}
-          >
-            Confirm
-          </Button>
-        </DialogActions>
-      </Dialog>
-
       {/* Delete Confirmation Modal */}
-      <Dialog disableEscapeKeyDown open={isDeleteModalOpen} onClose={() => setIsDeleteModalOpen(false)}>
-        <DialogTitle>Confirm Delete</DialogTitle>
+      <Dialog
+        open={canDelete && !!deleting}
+        onClose={() => setDeleting(null)}
+        aria-labelledby='delete-fund-title'
+        slotProps={{ transition: { onExited: restoreRegisterFocus } }}
+      >
+        <DialogTitle id='delete-fund-title'>Delete fund source?</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            {selectedFundSource?.isUsed ? (
-              <>
-                <span style={{ fontWeight: 'bold', textDecoration: 'underline' }}>
-                  Deleting this fund source will not remove it from existing transactions.
-                </span>{' '}
-                It will only be removed from the active list and can no longer be selected for new transactions.
-              </>
+            {isDeleteFundSourcePending ? (
+              <span role='status'>Deleting the fund source. Closing this dialog will leave the request running.</span>
             ) : (
-              `Are you sure you want to delete "${selectedFundSource?.name}"`
+              `Delete "${deleting?.name}"? This cannot be undone.`
             )}
           </DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button
-            color='secondary'
-            key='cancel-delete'
-            disabled={isDeleteFundSourcePending}
-            onClick={() => {
-              setIsDeleteModalOpen(false)
-              setTimeout(() => setSelectedFundSource(null), 200)
-            }}
-          >
-            Cancel
+          <Button ref={closeDeleteButton} color='secondary' onClick={() => setDeleting(null)}>
+            {isDeleteFundSourcePending ? 'Close' : 'Cancel'}
           </Button>
-          <Button
-            color='error'
-            variant='contained'
-            key='confirm-delete'
-            onClick={handleDelete}
-            disabled={isDeleteFundSourcePending}
-          >
+          <Button color='error' variant='contained' onClick={handleDelete} disabled={isDeleteFundSourcePending}>
             Delete
           </Button>
         </DialogActions>

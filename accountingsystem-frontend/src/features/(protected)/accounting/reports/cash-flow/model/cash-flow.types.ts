@@ -1,3 +1,5 @@
+import type { ReportAmount } from '@/features/(protected)/accounting/reports/report-money'
+
 // Type for querying data in the Cash Flow page
 export type CashFlowQuery = {
   startDate: string
@@ -15,14 +17,14 @@ export type CashFlowTransaction = {
   journalNumber: string
   date: string
   description: string
-  amount: number
+  amount: ReportAmount
 }
 
 // Represents an item/row in the cash flow statement
 export type CashFlowItem = {
   accountId?: string
   accountName: string
-  total: number
+  total: ReportAmount
   type: 'operating' | 'investing' | 'financing'
   transactions?: CashFlowTransaction[]
 }
@@ -32,13 +34,13 @@ export type CashFlowUnmappedTransaction = {
   journalNumber: string
   entryDate: string
   referenceNumber?: string | null
-  amount: number
+  amount: ReportAmount
   reason: string
   accounts: Array<{
     accountId: string
     accountName: string
     lineType: 'debit' | 'credit'
-    amount: number
+    amount: ReportAmount
   }>
 }
 
@@ -59,9 +61,9 @@ export type CashFlowPeriod = {
 export type CashFlowComparisonLine = {
   accountId?: string | null
   accountName: string
-  currentAmount: number
-  previousAmount: number | null
-  varianceAmount: number | null
+  currentAmount: ReportAmount
+  previousAmount: ReportAmount | null
+  varianceAmount: ReportAmount | null
   variancePercent: number | null
   transactions?: CashFlowTransaction[]
 }
@@ -70,38 +72,38 @@ export type CashFlowSection = {
   key: 'operating' | 'investing' | 'financing'
   label: string
   lines: CashFlowComparisonLine[]
-  currentTotal: number
-  previousTotal: number | null
-  varianceAmount: number | null
+  currentTotal: ReportAmount
+  previousTotal: ReportAmount | null
+  varianceAmount: ReportAmount | null
   variancePercent: number | null
 }
 
 export type CashFlowSummary = {
-  openingCashCurrent: number
-  netCashFlowCurrent: number
-  endingCashCurrent: number
-  openingCashPrevious: number | null
-  netCashFlowPrevious: number | null
-  endingCashPrevious: number | null
-  reconciliationDifferenceCurrent?: number
-  reconciliationDifferencePrevious?: number | null
-  netCashFlowVariance: number | null
-  endingCashVariance: number | null
+  openingCashCurrent: ReportAmount
+  netCashFlowCurrent: ReportAmount
+  endingCashCurrent: ReportAmount
+  openingCashPrevious: ReportAmount | null
+  netCashFlowPrevious: ReportAmount | null
+  endingCashPrevious: ReportAmount | null
+  reconciliationDifferenceCurrent?: ReportAmount
+  reconciliationDifferencePrevious?: ReportAmount | null
+  netCashFlowVariance: ReportAmount | null
+  endingCashVariance: ReportAmount | null
 }
 
 // Type for the API response from the cash flow API
 export type CashFlowData = {
-  openingBalance: number
-  endingBalance: number
-  operatingTotal: number
-  investingTotal: number
-  financingTotal: number
-  netChange: number
+  openingBalance: ReportAmount
+  endingBalance: ReportAmount
+  operatingTotal: ReportAmount
+  investingTotal: ReportAmount
+  financingTotal: ReportAmount
+  netChange: ReportAmount
   items: CashFlowItem[]
   unmappedTransactions?: CashFlowUnmappedTransaction[]
   unmappedAccounts?: CashFlowUnmappedAccount[]
   warnings?: string[]
-  reconciliationDifference?: number
+  reconciliationDifference?: ReportAmount
   period?: CashFlowPeriod
   comparisonPeriod?: CashFlowPeriod | null
   comparison?: CashFlowData | null

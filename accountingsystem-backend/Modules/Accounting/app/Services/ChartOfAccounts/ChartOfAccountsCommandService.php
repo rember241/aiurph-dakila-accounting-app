@@ -4,9 +4,10 @@ namespace Modules\Accounting\Services\ChartOfAccounts;
 
 use App\Services\Audit\AuditLogService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Modules\Accounting\Models\ChartOfAccounts\Account;
-use Modules\Accounting\Models\Settings\AccountingDefaults;
+use Modules\Accounting\Services\CashFlow\CashAccountTypes;
 use Modules\Accounting\Services\CurrentTenantContext;
 use Modules\Users\Models\Tenant;
 use RuntimeException;
@@ -35,7 +36,7 @@ class ChartOfAccountsCommandService
 
     public function __construct(
         private readonly AuditLogService $auditLogService,
-        private readonly CurrentTenantContext $currentTenantContext
+        private readonly CurrentTenantContext $currentTenantContext,
     )
     {
     }
@@ -165,8 +166,10 @@ class ChartOfAccountsCommandService
         }
 
         $cursor = $parent;
+        $seen = [$account->id => true];
         while ($cursor->parent_id) {
-            if ($cursor->parent_id === $account->id) {
+            $seen[$cursor->id] = true;
+            if (isset($seen[$cursor->parent_id])) {
                 throw ValidationException::withMessages([
                     'parent_id' => 'Invalid hierarchy. This parent selection creates a cycle.',
                 ]);
@@ -179,12 +182,6 @@ class ChartOfAccountsCommandService
 
             if (!$next) {
                 break;
-            }
-
-            if ($next->id === $account->id) {
-                throw ValidationException::withMessages([
-                    'parent_id' => 'Invalid hierarchy. This parent selection creates a cycle.',
-                ]);
             }
 
             $cursor = $next;
@@ -203,39 +200,40 @@ class ChartOfAccountsCommandService
         $payload['is_system'] = false;
         $payload['company_id'] = $tenantId;
         $payload['tenant_id'] = $tenantId;
-        $this->assignDefaultParentIfMissing($payload, $tenantId);
-        $this->validateParentPlacement($payload, $tenantId);
 
-        $account = DB::transaction(function () use ($payload, $tenantId) {
-            $payload['code'] = $this->generateCode(
-                $tenantId,
-                (string)($payload['type'] ?? ''),
-                (int)($payload['account_type_id'] ?? 0),
-                (int)($payload['detail_type_id'] ?? 0),
+        return DB::transaction(function () use ($payload, $tenantId) {
+            $this->lockChart($tenantId);
+            $this->assignDefaultParentIfMissing($payload, $tenantId);
+            $this->validateParentPlacement($payload, $tenantId);
+            // Serialize creators even for a company's first account, where no
+            // existing chart row could be locked. A preview never takes this lock.
+            DB::table('tenants')->where('id', $tenantId)
+                ->lock(DB::getDriverName() === 'pgsql' ? 'for no key update' : true)->first();
+            $payload['code'] = $this->previewCode($payload)['code'];
+            if (isset($payload['expected_code']) && $payload['expected_code'] !== $payload['code']) {
+                throw ValidationException::withMessages(['expected_code' => 'The next account code changed. Review the refreshed code before creating the account.']);
+            }
+            unset($payload['expected_code']);
+
+            $account = Account::create($payload);
+            $this->auditLogService->recordTenantScoped(
+                'account.created',
+                $account,
+                null,
+                $account->only(['company_id', 'tenant_id', 'code', 'name', 'type', 'status', 'normal_balance', 'parent_id', 'is_posting', 'is_contra', 'contra_account_id', 'description', 'account_type_id', 'detail_type_id']),
+                ['request_id' => request()->header('X-Request-ID')]
             );
 
-            return Account::create($payload);
+            return $account;
         });
-
-        $this->auditLogService->recordTenantScoped(
-            'account.created',
-            $account,
-            null,
-            $account->only(['company_id', 'tenant_id', 'code', 'name', 'type', 'status', 'normal_balance', 'parent_id', 'is_posting', 'is_contra', 'contra_account_id', 'description', 'account_type_id', 'detail_type_id']),
-            ['request_id' => request()->header('X-Request-ID')]
-        );
-
-        return $account;
     }
 
-    /**
-     * Generates a company-scoped code in the classic accounting ranges.
-     *
-     * The row lock prevents two users from receiving the same next code while
-     * creating accounts in the same company and account type.
-     */
-    private function generateCode(string $tenantId, string $type, int $accountTypeId, int $detailTypeId): string
+    public function previewCode(array $payload): array
     {
+        $tenantId = $this->currentTenantContext->companyId();
+        $type = (string) ($payload['type'] ?? '');
+        $accountTypeId = (int) ($payload['account_type_id'] ?? 0);
+        $detailTypeId = (int) ($payload['detail_type_id'] ?? 0);
         $baseCode = self::TYPE_BASE_CODE[$type] ?? null;
         if ($baseCode === null) {
             throw ValidationException::withMessages([
@@ -265,36 +263,40 @@ class ChartOfAccountsCommandService
             ]);
         }
 
-        $existingCodes = Account::query()
-            ->forTenant($tenantId)
-            ->where('type', $type)
-            ->lockForUpdate()
-            ->pluck('code');
+        $lastCode = $baseCode + 999;
+        $accounts = Account::query()->forTenant($tenantId)
+            ->whereBetween('code', [(string) $baseCode, (string) $lastCode])
+            ->get(['code', 'type']);
 
-        $maxCode = $baseCode - 1;
-        foreach ($existingCodes as $existingCode) {
-            $candidate = (string)$existingCode;
-
-            if (preg_match('/^\d{4}$/', $candidate) !== 1) {
+        // Keep the normal next-in-type sequence. Imported charts can have
+        // another type occupying that number, or a gap below the range end.
+        $occupied = [];
+        $nextCode = $baseCode;
+        foreach ($accounts as $account) {
+            if (! preg_match('/^\d{4}$/D', $account->code)) {
                 continue;
             }
-
-            $numericCode = (int)$candidate;
-            if ($numericCode < $baseCode || $numericCode > $baseCode + 999) {
-                continue;
+            $code = (int) $account->code;
+            $occupied[$code] = true;
+            if ($account->type === $type) {
+                $nextCode = max($nextCode, $code + 1);
             }
-
-            $maxCode = max($maxCode, $numericCode);
         }
 
-        $nextCode = $maxCode + 1;
-        if ($nextCode > $baseCode + 999) {
-            throw ValidationException::withMessages([
-                'type' => "No more available {$type} account codes in {$baseCode}-" . ($baseCode + 999) . '.',
-            ]);
+        $skipped = [];
+        for ($i = 0; $i < 1000; $i++) {
+            if ($nextCode > $lastCode) {
+                $nextCode = $baseCode;
+            }
+            if (! isset($occupied[$nextCode])) {
+                return ['code' => (string) $nextCode, 'skipped_codes' => $skipped];
+            }
+            $skipped[] = (string) $nextCode++;
         }
 
-        return (string)$nextCode;
+        throw ValidationException::withMessages([
+            'type' => "No more available {$type} account codes in {$baseCode}-{$lastCode}.",
+        ]);
     }
 
     /**
@@ -304,15 +306,29 @@ class ChartOfAccountsCommandService
     {
         $tenantId = $this->currentTenantContext->id();
 
-        $this->ensureNotSystem($account);
-        unset($payload['is_system']);
-        unset($payload['code']);
-        $this->validateParentPlacement($payload, $tenantId, $account);
+        unset($payload['is_system'], $payload['code'], $payload['company_id'], $payload['tenant_id']);
 
-
-        return DB::transaction(function () use ($account, $payload) {
+        return DB::transaction(function () use ($account, $payload, $tenantId) {
+            $this->lockChart($tenantId);
+            $account = Account::query()->forCompany($tenantId)->lockForUpdate()->findOrFail($account->getKey());
+            $this->ensureNotSystem($account);
+            $this->validateParentPlacement($payload, $tenantId, $account);
             $before = $account->only(['company_id', 'tenant_id', 'code', 'name', 'type', 'status', 'normal_balance', 'parent_id', 'is_posting', 'is_contra', 'contra_account_id', 'description', 'account_type_id', 'detail_type_id']);
-            $account->update($payload);
+            $account->fill($payload);
+            $classificationChanged = $account->isDirty([
+                'type', 'normal_balance', 'account_type_id', 'detail_type_id', 'is_posting',
+                'is_contra', 'contra_account_id', 'parent_id',
+            ]);
+            if ($account->isDirty('name') && $account->type === 'asset') {
+                $original = (string) $account->getOriginal('name');
+                $classificationChanged = $classificationChanged
+                    || (strtolower(trim($original, ' ')) === 'input vat') !== (strtolower(trim($account->name, ' ')) === 'input vat');
+            }
+            if (($classificationChanged || $account->isDirty('status')) && $this->isCompanyDefaultAccount($account)) {
+                throw ValidationException::withMessages(['account' => 'Change the company default before changing the account classification or status.']);
+            }
+            $this->protectJournalHistory($account, $tenantId, $classificationChanged);
+            $account->save();
             $fresh = $account->fresh();
 
             $this->auditLogService->recordTenantScoped(
@@ -328,6 +344,47 @@ class ChartOfAccountsCommandService
     }
 
 
+    private function lockChart(string $companyId): void
+    {
+        // Serialize company chart writers, not journal postings. In particular,
+        // two concurrent edits must not each rely on the other's cash marker.
+        if (DB::getDriverName() === 'pgsql') {
+            DB::select('select pg_advisory_xact_lock(hashtext(?), hashtext(?))', ['accounting.chart', $companyId]);
+        }
+    }
+
+    private function protectJournalHistory(Account $account, string $companyId, bool $structural): void
+    {
+        if (! $structural && CashAccountTypes::matchesReportName((string) $account->getOriginal('name'))
+            === CashAccountTypes::matchesReportName((string) $account->name)) {
+            return;
+        }
+
+        $chart = CashAccountTypes::chart($companyId);
+        if ($structural) {
+            // The existing prohibition on moving used accounts applies equally
+            // when the move or reclassification happens above the posting leaf.
+            $affected = CashAccountTypes::subtreeIds($chart, [$account->id]);
+        } else {
+            // A matching detail or another ancestor may still designate cash.
+            $before = CashAccountTypes::cashAccountIds($chart);
+            $chart->get($account->id)->name = $account->name;
+            $after = CashAccountTypes::cashAccountIds($chart);
+            $affected = array_merge(array_diff($before, $after), array_diff($after, $before));
+        }
+
+        if ($affected === []) {
+            return;
+        }
+
+        // Wait for in-flight postings, then check activity in a fresh statement.
+        Account::query()->forCompany($companyId)->whereKey($affected)
+            ->orderBy('id')->lockForUpdate()->get(['id']);
+        if (DB::table('journal_items')->whereIn('account_id', $affected)->exists()) {
+            throw ValidationException::withMessages(['account' => 'Accounts with journal activity cannot be reclassified or moved.']);
+        }
+    }
+
     /**
      * Delete account with business rule checks.
      *
@@ -335,27 +392,29 @@ class ChartOfAccountsCommandService
      */
     public function delete(Account $account): void
     {
-        $this->ensureNotSystem($account);
+        $tenantId = $this->currentTenantContext->companyId();
 
-        $tenantId = (string) ($account->company_id ?: $account->tenant_id);
-
-        $this->ensureAccountCanBeDeleted($account, $tenantId);
-
-        $this->auditLogService->recordTenantScoped(
-            'account.delete',
-            $account,
-            $account->only(['company_id', 'tenant_id', 'code', 'name', 'type', 'status', 'normal_balance', 'parent_id', 'is_posting', 'is_contra', 'contra_account_id', 'description', 'account_type_id', 'detail_type_id']),
-            [],
-            ['request_id' => request()->header('X-Request-ID')]
-        );
-
-        DB::transaction(static fn() => $account->delete());
+        DB::transaction(function () use ($account, $tenantId) {
+            $this->lockChart($tenantId);
+            $account = Account::query()->forCompany($tenantId)->lockForUpdate()->findOrFail($account->getKey());
+            $this->ensureNotSystem($account);
+            $this->ensureAccountCanBeDeleted($account);
+            $this->auditLogService->recordTenantScoped(
+                'account.delete',
+                $account,
+                $account->only(['company_id', 'tenant_id', 'code', 'name', 'type', 'status', 'normal_balance', 'parent_id', 'is_posting', 'is_contra', 'contra_account_id', 'description', 'account_type_id', 'detail_type_id']),
+                [],
+                ['request_id' => request()->header('X-Request-ID')]
+            );
+            $account->delete();
+        });
     }
 
-    private function ensureAccountCanBeDeleted(Account $account, string $tenantId): void
+    private function ensureAccountCanBeDeleted(Account $account): void
     {
+        // The account is already locked and scoped. Even an inconsistent
+        // historical foreign key must prevent a cascading change elsewhere.
         $hasChildren = Account::query()
-            ->forTenant($tenantId)
             ->where('parent_id', $account->id)
             ->exists();
         if ($hasChildren) {
@@ -363,7 +422,6 @@ class ChartOfAccountsCommandService
         }
 
         $isContraBase = Account::query()
-            ->forTenant($tenantId)
             ->where('contra_account_id', $account->id)
             ->exists();
         if ($isContraBase) {
@@ -374,12 +432,12 @@ class ChartOfAccountsCommandService
             throw new RuntimeException('Account already has journal activity and cannot be deleted.');
         }
 
-        if ($this->isCompanyDefaultAccount($account, $tenantId)) {
+        if ($this->isCompanyDefaultAccount($account) || $this->hasLegacyReference($account)) {
             throw new RuntimeException('Account is assigned in company default posting settings. Change the default account first before deleting it.');
         }
     }
 
-    private function isCompanyDefaultAccount(Account $account, string $tenantId): bool
+    private function isCompanyDefaultAccount(Account $account): bool
     {
         $accountId = (string) $account->getKey();
         $companyDefaultColumns = [
@@ -394,34 +452,20 @@ class ChartOfAccountsCommandService
             'default_online_receipt_account_id',
         ];
 
-        $isTenantDefault = Tenant::query()
-            ->whereKey($tenantId)
-            ->where(function ($query) use ($companyDefaultColumns, $accountId): void {
-                foreach ($companyDefaultColumns as $index => $column) {
-                    if ($index === 0) {
-                        $query->where($column, $accountId);
-                        continue;
-                    }
-
-                    $query->orWhere($column, $accountId);
-                }
-            })
-            ->exists();
-
-        if ($isTenantDefault) {
-            return true;
-        }
-
-        return AccountingDefaults::query()
-            ->where(function ($query) use ($accountId): void {
-                $query->where('accounts_receivable_account_id', $accountId)
-                    ->orWhere('sales_income_account_id', $accountId)
-                    ->orWhere('inventory_asset_account_id', $accountId)
-                    ->orWhere('cogs_account_id', $accountId)
-                    ->orWhere('sales_tax_payable_account_id', $accountId);
-            })
-            ->exists();
+        return Tenant::query()->whereAny($companyDefaultColumns, '=', $accountId)->exists();
     }
 
+    // Keep the existing deletion safeguard: these legacy FKs would otherwise
+    // null out archived data. They are not operational company defaults.
+    private function hasLegacyReference(Account $account): bool
+    {
+        $accountId = (string) $account->getKey();
 
+        $fields = array_intersect(Schema::getColumnListing('accounting_defaults'), [
+            'accounts_receivable_account_id', 'sales_income_account_id', 'inventory_asset_account_id',
+            'cogs_account_id', 'sales_tax_payable_account_id',
+        ]);
+
+        return $fields !== [] && DB::table('accounting_defaults')->whereAny($fields, '=', $accountId)->exists();
+    }
 }

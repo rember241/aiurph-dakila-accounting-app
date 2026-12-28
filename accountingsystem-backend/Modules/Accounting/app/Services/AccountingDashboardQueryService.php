@@ -7,12 +7,13 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Modules\Accounting\Models\ChartOfAccounts\Account;
 use Modules\Accounting\Models\JournalEntries\JournalItem;
+use Modules\Accounting\Services\CashFlow\CashAccountTypes;
+use Modules\Accounting\Services\Reconciliation\AccountingDay;
+use Modules\Accounting\Services\Reports\PostedReportLines;
 
 final class AccountingDashboardQueryService
 {
     private const BALANCE_GROUPS = [
-        'cashBalance' => ['asset', ['cash-in-hand', 'cash-on-hand', 'petty-cash', 'bank-accounts',
-            'bank-account', 'cash-in-bank', 'cash-on-hand-and-in-banks', 'cash-and-cash-equivalents']],
         'receivables' => ['asset', ['accounts-receivable', 'receivables']],
         'payables' => ['liability', ['accounts-payable', 'payables']],
     ];
@@ -22,24 +23,18 @@ final class AccountingDashboardQueryService
         $end = Carbon::parse($date);
         $start = $end->copy()->startOfMonth()->subMonths(5);
         $firstDate = $start->toDateString();
-        $accounts = Account::query()
-            ->leftJoin('detail_types', 'detail_types.id', '=', 'accounts.detail_type_id')
-            ->where('accounts.company_id', $companyId)
-            ->get([
-                'accounts.id', 'accounts.name', 'accounts.parent_id', 'accounts.type',
-                'accounts.normal_balance', 'accounts.is_posting', 'detail_types.code as detail_code',
-            ])
-            ->keyBy('id');
+        $accounts = CashAccountTypes::chart($companyId);
+        $cash = array_flip(CashAccountTypes::cashAccountIds($accounts));
 
         $accountGroups = [];
-        $balances = array_fill_keys(array_keys(self::BALANCE_GROUPS), null);
+        $balances = ['cashBalance' => null, ...array_fill_keys(array_keys(self::BALANCE_GROUPS), null)];
         $normalBalances = [];
 
         foreach ($accounts->where('is_posting', true) as $account) {
             $group = match ($account->type) {
                 'revenue' => 'totalIncome',
                 'expense' => 'totalExpenses',
-                default => $this->balanceGroup($account, $accounts),
+                default => isset($cash[$account->id]) ? 'cashBalance' : $this->balanceGroup($account, $accounts),
             };
 
             if ($group === null) {
@@ -53,9 +48,8 @@ final class AccountingDashboardQueryService
             }
 
             $normalBalances[$account->id] = match ($group) {
-                'cashBalance', 'receivables' => 'debit',
-                'payables' => 'credit',
-                default => $account->normal_balance,
+                'cashBalance', 'receivables', 'totalExpenses' => 'debit',
+                'payables', 'totalIncome' => 'credit',
             };
         }
 
@@ -65,11 +59,15 @@ final class AccountingDashboardQueryService
             ->join('journal_entries', 'journal_entries.id', '=', 'journal_items.journal_entry_id')
             ->where('journal_entries.company_id', $companyId)
             ->where('journal_entries.status', 'posted')
-            ->where('journal_entries.entry_date', '<=', $date)
+            // Earnings transfers are not operating activity. Preserve the
+            // cumulative balances even for historical nonstandard closings.
+            ->where(fn ($query) => $query->where('journal_entries.type', '<>', 'closing')
+                ->orWhereIn('journal_items.account_id', array_keys(array_intersect($accountGroups, array_keys($balances)))))
+            ->where(AccountingDay::column('journal_entries.entry_date'), '<=', $date)
             ->whereIn('journal_items.account_id', array_keys($accountGroups))
             ->select('journal_items.account_id')
             ->selectRaw("$bucket as period", [$firstDate])
-            ->selectRaw('SUM(CASE WHEN journal_items.type = ? THEN journal_items.amount ELSE -journal_items.amount END) as debit_balance', ['debit'])
+            ->selectRaw('SUM('.PostedReportLines::NET_DEBIT_CENTS.') as debit_cents')
             ->groupBy('journal_items.account_id', 'period')
             ->get();
 
@@ -80,7 +78,7 @@ final class AccountingDashboardQueryService
         foreach ($movements as $movement) {
             $accountId = $movement->account_id;
             $group = $accountGroups[$accountId];
-            $amount = (string) $movement->debit_balance;
+            $amount = PostedReportLines::fromCents($movement->debit_cents);
 
             if ($normalBalances[$accountId] === 'credit') {
                 $amount = bcsub('0', $amount, 2);
@@ -134,9 +132,9 @@ final class AccountingDashboardQueryService
         $visited = [];
         $current = $account;
 
-        while ($current && !isset($visited[$current->id])) {
+        while ($current && ! isset($visited[$current->id])) {
             $visited[$current->id] = true;
-            $detail = $current->detail_code;
+            $detail = $current->detail_type_code;
             $name = Str::slug($current->name);
 
             foreach (self::BALANCE_GROUPS as $group => [$type, $codes]) {

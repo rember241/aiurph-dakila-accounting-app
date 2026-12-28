@@ -1,4 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
+
+import { sameCompanyPage, useSetupReadCompanyId, useSetupMutation } from '../../setup-company'
+import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
 
 import {
   fetchAccounts,
@@ -17,11 +20,14 @@ import type {
   AccountUpsertPayload
 } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
 
-export function useAccountsQuery(query: AccountsQuery) {
+export function useAccountsQuery(query: AccountsQuery, enabled = true) {
+  const companyId = useSetupReadCompanyId()
+
   return useQuery({
-    queryKey: ['accounts', query],
-    queryFn: () => fetchAccounts(query),
-    placeholderData: prev => prev, // keep old rows while new page loads
+    queryKey: ['accounts', companyId, query],
+    queryFn: ({ signal }) => fetchAccounts(query, companyId, signal),
+    enabled: enabled && !!companyId,
+    placeholderData: (data, previous) => sameCompanyPage(companyId, data, previous),
     staleTime: 10_000
   })
 }
@@ -30,74 +36,56 @@ export function useAccountsTreeQuery(
   query: Omit<AccountsQuery, 'page' | 'pageSize' | 'sortField' | 'sortDir'> = {},
   options?: { enabled?: boolean }
 ) {
+  const companyId = useSetupReadCompanyId()
+
   return useQuery({
-    queryKey: ['accounts', 'tree', query],
-    queryFn: () => fetchAccountsTree(query),
-    enabled: options?.enabled ?? true,
+    queryKey: ['accounts', companyId, 'tree', query],
+    queryFn: ({ signal }) => fetchAccountsTree(query, companyId, signal),
+    enabled: !!companyId && (options?.enabled ?? true),
     staleTime: 10_000
   })
 }
 
 export function useCreateAccountMutation() {
-  /**
-   * Query for reads
-   * The `useQueryClient` hook returns a client object that you can use to interact with the query cache.
-   * This client object provides methods for reading and updating data in the cache.
-   */
-
-  const qc = useQueryClient()
-
-  /**
-   * Mutation for writes
-   * Returns mutation object that contains the state of the mutation, such as whether it is currently in "idle", "loading", "error", or "success" states.
-   *
-   * In this case, the `mutationFn` option is set to `createAccount`, which is the function that will be called when the mutation is initiated.
-   * The `onSuccess` option is set to a function that will be called when the mutation is successful.
-   * This function invalidates the query for the 'accounts' endpoint, which will cause the component to re-fetch the data from the server when it is re-rendered.
-   */
-  return useMutation({
-    mutationFn: createAccount,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['accounts'] })
-  })
+  return useSetupMutation('accounts', createAccount)
 }
 
 export function useUpdateAccountMutation() {
-  const qc = useQueryClient()
-
-  return useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: AccountUpsertPayload }) => updateAccount(id, payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['accounts'] })
-  })
+  return useSetupMutation('accounts', ({ id, payload }: { id: string; payload: AccountUpsertPayload }, companyId) =>
+    updateAccount(id, payload, companyId)
+  )
 }
 
 export function useDeleteAccountMutation() {
-  const qc = useQueryClient()
-
-  return useMutation({
-    mutationFn: (id: string) => deleteAccount(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['accounts'] })
-  })
+  return useSetupMutation('accounts', deleteAccount)
 }
 
 export function useAccountStatsQuery() {
+  const companyId = useSetupReadCompanyId([APP_ABILITIES.accountingRead])
+
   return useQuery<AccountStatsResponse>({
-    queryKey: ['accounts', 'stats'],
-    queryFn: fetchAccountStats
+    queryKey: ['accounts', companyId, 'stats'],
+    queryFn: ({ signal }) => fetchAccountStats(companyId, signal),
+    enabled: !!companyId
   })
 }
 
 export function useAccountTypesByCoreTypeQuery(coreType?: string) {
+  const companyId = useSetupReadCompanyId([APP_ABILITIES.accountingRead])
+
   return useQuery({
-    queryKey: ['account-types', coreType],
-    queryFn: () => fetchAccountTypesByCoreType(coreType!),
-    enabled: !!coreType
+    queryKey: ['accounts', companyId, 'account-types', coreType],
+    queryFn: ({ signal }) => fetchAccountTypesByCoreType(coreType!, companyId, signal),
+    enabled: !!companyId && !!coreType
   })
 }
 
 export function useDetailTypesByAccountTypeQuery(accountTypeId?: number) {
+  const companyId = useSetupReadCompanyId([APP_ABILITIES.accountingRead])
+
   return useQuery({
-    queryKey: ['detail-types', accountTypeId],
-    queryFn: () => fetchDetailTypesByAccountType(accountTypeId as number),
-    enabled: Number.isInteger(accountTypeId) && (accountTypeId as number) > 0
+    queryKey: ['accounts', companyId, 'detail-types', accountTypeId],
+    queryFn: ({ signal }) => fetchDetailTypesByAccountType(accountTypeId as number, companyId, signal),
+    enabled: !!companyId && Number.isInteger(accountTypeId) && (accountTypeId as number) > 0
   })
 }

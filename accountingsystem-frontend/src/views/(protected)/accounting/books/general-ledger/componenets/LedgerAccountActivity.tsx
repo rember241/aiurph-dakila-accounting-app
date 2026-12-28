@@ -10,10 +10,9 @@ import {
   Typography
 } from '@mui/material'
 
-import Decimal from 'decimal.js'
 
 import type { GeneralLedgerAccount } from '@/features/(protected)/accounting/books/general-ledger/model/general-ledger.types'
-import { currencyFormatter } from '@/utils/journal-entries/currencyFormatter'
+import { formatReportMoney, ReportDecimal } from '@/features/(protected)/accounting/reports/report-money'
 
 import TableView from './TableView'
 import TAccountsView from './TAccountsView'
@@ -34,7 +33,7 @@ export default function LedgerAccountActivity({
   onOpenDialog
 }: LedgerAccountActivityProps) {
   const totals = useMemo(
-    () => ({ debit: new Decimal(account.debit), credit: new Decimal(account.credit) }),
+    () => ({ debit: new ReportDecimal(account.debit), credit: new ReportDecimal(account.credit) }),
     [account.debit, account.credit]
   )
 
@@ -80,7 +79,7 @@ export default function LedgerAccountActivity({
                   overflowWrap: 'anywhere'
                 }}
               >
-                {currencyFormatter.format(amount)}
+                {formatReportMoney(amount)}
               </Typography>
             </Box>
           </Box>

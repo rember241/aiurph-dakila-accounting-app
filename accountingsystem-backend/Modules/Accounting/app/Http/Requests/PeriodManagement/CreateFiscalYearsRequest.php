@@ -4,23 +4,17 @@ namespace Modules\Accounting\Http\Requests\PeriodManagement;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
-
+use Modules\Accounting\Support\AccountingCreateAccess;
 
 /**
  * A request for creating a fiscal year.
- *
  */
 final class CreateFiscalYearsRequest extends FormRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     *
-     * This method should return true if the user is authorized to make the request,
-     * false otherwise.
-     */
-    public function authorize(): bool
+    public function authorize(AccountingCreateAccess $access): bool
     {
-        return true;
+        return ! $this->boolean('is_current')
+            || $access->allows($this, 'period.create', 'period.write');
     }
 
     public function rules(): array
@@ -50,6 +44,7 @@ final class CreateFiscalYearsRequest extends FormRequest
             'start_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:end_date'],
             'end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:start_date'],
             'is_current' => ['boolean'],
+            'reason' => ['nullable', 'string', 'max:500'],
         ];
     }
 }

@@ -1,9 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 
-import type {
-  JournalNumbersQuery,
-  ModifiedJournalNumber
-} from '@/features/(protected)/accounting/setup/transaction-series/model/transaction-series.types'
+import { sameCompanyPage, useSetupReadCompanyId, useSetupMutation } from '../../setup-company'
+import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
+
+import type { JournalNumbersQuery } from '@/features/(protected)/accounting/setup/transaction-series/model/transaction-series.types'
 import {
   createJournalNumber,
   deleteJournalNumber,
@@ -15,13 +15,16 @@ import {
  * Loads transaction-series records for the setup screen.
  */
 export function useJournalNumbersQuery(query: JournalNumbersQuery) {
+  const companyId = useSetupReadCompanyId([APP_ABILITIES.accountingRead, APP_ABILITIES.journalRead])
+
   return useQuery({
-    queryKey: ['journalNumbers', query],
-    queryFn: () => fetchJournalNumbers(query),
+    queryKey: ['journalNumbers', companyId, query],
+    queryFn: ({ signal }) => fetchJournalNumbers(query, companyId, signal),
+    enabled: !!companyId,
 
     // Keep the previous page visible while the next query is loading so table
     // pagination and filtering feel stable.
-    placeholderData: previousData => previousData,
+    placeholderData: (data, previous) => sameCompanyPage(companyId, data, previous),
     staleTime: 10_000
   })
 }
@@ -30,34 +33,19 @@ export function useJournalNumbersQuery(query: JournalNumbersQuery) {
  * Creates a transaction series and refreshes the cached list.
  */
 export function useCreateJournalNumberMutation() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: createJournalNumber,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['journalNumbers'] })
-  })
+  return useSetupMutation('journalNumbers', createJournalNumber)
 }
 
 /**
  * Updates a transaction series entry.
  */
 export function useEditJournalNumberMutation() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (modifiedJournalNumber: ModifiedJournalNumber) => editJournalNumber(modifiedJournalNumber),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['journalNumbers'] })
-  })
+  return useSetupMutation('journalNumbers', editJournalNumber)
 }
 
 /**
  * Deletes a transaction series entry and refreshes the table.
  */
 export function useDeleteJournalNumberMutation() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: deleteJournalNumber,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['journalNumbers'] })
-  })
+  return useSetupMutation('journalNumbers', deleteJournalNumber)
 }

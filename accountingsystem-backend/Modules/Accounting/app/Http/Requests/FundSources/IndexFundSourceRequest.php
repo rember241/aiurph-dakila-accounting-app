@@ -12,7 +12,7 @@ class IndexFundSourceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'search' =>       ['nullable'],
+            'search' =>       ['nullable', 'string', 'max:120'],
             'is_paginated' => ['nullable', 'boolean'],
             'sort' =>         ['nullable', 'in:name'],
             'order' =>        ['nullable', 'in:asc,desc'],

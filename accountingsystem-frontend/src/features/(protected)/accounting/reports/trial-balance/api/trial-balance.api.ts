@@ -1,4 +1,7 @@
+import type { ReportContext } from '../../report-request'
+import { setupRequest } from '../../../setup/setup-company'
 import { laravelBrowserClient } from '@/lib/axios/auth/laravel-browser-client'
+import { requireVersion, verifiedFile, versioned } from '../../report-version'
 
 import type {
   TrialBalanceAccount,
@@ -20,27 +23,36 @@ const acceptHeader = new Map([
  * Retrieves account data for the Trial Balance report from the backend server
  *
  * @param {GenerateTrialBalanceQuery} query Includes the date
- * @return {Promise<TrialBalanceAccount[]>} The account data to be displayed in the table
  */
-export async function fetchTrialBalance(query: GenerateTrialBalanceQuery): Promise<TrialBalanceAccount[]> {
+export async function fetchTrialBalance(query: GenerateTrialBalanceQuery, { companyId, signal }: ReportContext) {
   const queryString = toQueryString(query)
 
-  const response = await laravelBrowserClient.get(`/api/v1/trial-balance?${queryString}`)
+  const response = await laravelBrowserClient.get<TrialBalanceAccount[]>(
+    `/api/v1/trial-balance?${queryString}`,
+    setupRequest(companyId, signal)
+  )
 
-  return response.data as TrialBalanceAccount[]
+  return versioned(response)
 }
 
-export async function downloadTrialBalance(query: DownloadTrialBalanceQuery): Promise<Blob> {
+export async function downloadTrialBalance(
+  query: DownloadTrialBalanceQuery,
+  version: string,
+  { companyId, signal }: ReportContext
+): Promise<Blob> {
   const queryString = toQueryString(query)
 
   const response = await laravelBrowserClient.get(`/api/v1/trial-balance/download?${queryString}`, {
+    signal,
     headers: {
+      ...setupRequest(companyId, signal).headers,
+      'X-Report-Version': requireVersion(version),
       Accept: acceptHeader.get(query.fileType)
     },
     responseType: 'blob'
   })
 
-  return response.data as Blob
+  return verifiedFile(response, version)
 }
 
 /**

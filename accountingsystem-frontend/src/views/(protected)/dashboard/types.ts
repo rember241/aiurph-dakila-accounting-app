@@ -5,7 +5,7 @@ export type KpiCardData = {
   value: string
   tone: DashboardTone
   caption: string
-  trend: number[]
+  trend: (number | null)[]
 }
 
 export type AttentionCardData = {

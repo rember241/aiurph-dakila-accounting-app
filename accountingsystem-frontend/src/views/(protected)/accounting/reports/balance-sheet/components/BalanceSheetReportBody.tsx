@@ -10,7 +10,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableRow,
   Typography
@@ -20,8 +19,9 @@ import type {
   BalanceSheetAccount,
   GenerateBalanceSheetResponse
 } from '@/features/(protected)/accounting/reports/balance-sheet/model/balance-sheet.types'
-import { currencyFormatter } from '@/utils/journal-entries/currencyFormatter'
+import { formatReportMoney } from '@/features/(protected)/accounting/reports/report-money'
 import { AccountJournalEntriesCollapse } from '@components/app/Accounting/AccountJournalEntriesCollapse'
+import ComparisonTableContainer from '@components/app/Accounting/ComparisonTableContainer'
 
 // Props to this functional component
 interface ReportProps {
@@ -58,7 +58,7 @@ function BalanceSheetReportBody({ data, isLoading, handleViewingTransaction }: R
               align='left'
               sx={{
                 pl: 6,
-                borderBottom: isExpanded ? 'none' : 'none',
+                borderBottom: 'none',
                 position: 'sticky',
                 left: 0,
                 zIndex: 1,
@@ -70,7 +70,8 @@ function BalanceSheetReportBody({ data, isLoading, handleViewingTransaction }: R
                 <IconButton
                   size='small'
                   onClick={() => toggleAccount(account.id)}
-                  aria-label={isExpanded ? 'Collapse journal entries' : 'Expand journal entries'}
+                  aria-expanded={isExpanded}
+                  aria-label={`${isExpanded ? 'Collapse' : 'Expand'} journal entries for ${account.name}`}
                 >
                   <i
                     className='bx-chevron-right'
@@ -91,12 +92,12 @@ function BalanceSheetReportBody({ data, isLoading, handleViewingTransaction }: R
             </TableCell>
 
             <TableCell align='right' sx={{ borderBottom: 'none' }}>
-              <Typography variant='subtitle2'>{currencyFormatter.format(account.balance)}</Typography>
+              <Typography variant='subtitle2'>{formatReportMoney(account.balance)}</Typography>
             </TableCell>
 
             {account?.previousBalances?.map((balance, index) => (
               <TableCell key={`${balance}-${index}`} align='right' sx={{ borderBottom: 'none' }}>
-                <Typography variant='subtitle2'>{currencyFormatter.format(balance)}</Typography>
+                <Typography variant='subtitle2'>{formatReportMoney(balance)}</Typography>
               </TableCell>
             ))}
           </TableRow>
@@ -107,7 +108,7 @@ function BalanceSheetReportBody({ data, isLoading, handleViewingTransaction }: R
     })
 
   return (
-    <Paper sx={{ p: 5 }}>
+    <Paper sx={{ p: { xs: 2, sm: 5 } }}>
       {isLoading ? (
         <Stack alignItems='center' justifyContent='center'>
           <Skeleton width='100%' height='100px' />
@@ -116,7 +117,7 @@ function BalanceSheetReportBody({ data, isLoading, handleViewingTransaction }: R
           <Skeleton width='100%' height='60px' />
         </Stack>
       ) : (
-        <TableContainer sx={{ overflowX: 'auto' }}>
+        <ComparisonTableContainer label='Balance sheet by account'>
           {/* Assets Table */}
           <Table stickyHeader size='small' sx={{ mb: 5 }}>
             <TableHead>
@@ -184,7 +185,7 @@ function BalanceSheetReportBody({ data, isLoading, handleViewingTransaction }: R
                     align='right'
                     sx={{ borderBottom: 'none', borderTop: theme => `1px solid ${theme.palette.divider}` }}
                   >
-                    <Typography variant='subtitle2'>{currencyFormatter.format(currentAsset)}</Typography>
+                    <Typography variant='subtitle2'>{formatReportMoney(currentAsset)}</Typography>
                   </TableCell>
                 ))}
               </TableRow>
@@ -235,7 +236,7 @@ function BalanceSheetReportBody({ data, isLoading, handleViewingTransaction }: R
                     align='right'
                     sx={{ borderBottom: 'none', borderTop: theme => `1px solid ${theme.palette.divider}` }}
                   >
-                    <Typography variant='subtitle2'>{currencyFormatter.format(nonCurrentAsset)}</Typography>
+                    <Typography variant='subtitle2'>{formatReportMoney(nonCurrentAsset)}</Typography>
                   </TableCell>
                 ))}
               </TableRow>
@@ -259,7 +260,7 @@ function BalanceSheetReportBody({ data, isLoading, handleViewingTransaction }: R
                 </TableCell>
                 {data?.totalAssets.map((asset, index) => (
                   <TableCell key={`${asset}-${index}`} align='right' sx={{ borderBottom: 'none' }}>
-                    <Typography variant='subtitle2'>{currencyFormatter.format(asset)}</Typography>
+                    <Typography variant='subtitle2'>{formatReportMoney(asset)}</Typography>
                   </TableCell>
                 ))}
               </TableRow>
@@ -336,7 +337,7 @@ function BalanceSheetReportBody({ data, isLoading, handleViewingTransaction }: R
                     align='right'
                     sx={{ borderBottom: 'none', borderTop: theme => `1px solid ${theme.palette.divider}` }}
                   >
-                    <Typography variant='subtitle2'>{currencyFormatter.format(currentLiability)}</Typography>
+                    <Typography variant='subtitle2'>{formatReportMoney(currentLiability)}</Typography>
                   </TableCell>
                 ))}
               </TableRow>
@@ -387,7 +388,7 @@ function BalanceSheetReportBody({ data, isLoading, handleViewingTransaction }: R
                     align='right'
                     sx={{ borderBottom: 'none', borderTop: theme => `1px solid ${theme.palette.divider}` }}
                   >
-                    <Typography variant='subtitle2'>{currencyFormatter.format(nonCurrentLiability)}</Typography>
+                    <Typography variant='subtitle2'>{formatReportMoney(nonCurrentLiability)}</Typography>
                   </TableCell>
                 ))}
               </TableRow>
@@ -411,7 +412,7 @@ function BalanceSheetReportBody({ data, isLoading, handleViewingTransaction }: R
                 </TableCell>
                 {data?.totalLiabilities.map((liability, index) => (
                   <TableCell key={`${liability}-${index}`} align='right' sx={{ borderBottom: 'none' }}>
-                    <Typography variant='subtitle2'>{currencyFormatter.format(liability)}</Typography>
+                    <Typography variant='subtitle2'>{formatReportMoney(liability)}</Typography>
                   </TableCell>
                 ))}
               </TableRow>
@@ -471,7 +472,7 @@ function BalanceSheetReportBody({ data, isLoading, handleViewingTransaction }: R
                       borderTop: theme => `1px solid ${theme.palette.divider}`
                     }}
                   >
-                    <Typography variant='subtitle2'>{currencyFormatter.format(equity)}</Typography>
+                    <Typography variant='subtitle2'>{formatReportMoney(equity)}</Typography>
                   </TableCell>
                 ))}
               </TableRow>
@@ -495,13 +496,13 @@ function BalanceSheetReportBody({ data, isLoading, handleViewingTransaction }: R
                 </TableCell>
                 {data?.totalLiabilitiesEquities.map((liabilityEquity, index) => (
                   <TableCell key={`${liabilityEquity}-${index}`} align='right' sx={{ borderBottom: 'none' }}>
-                    <Typography variant='subtitle2'>{currencyFormatter.format(liabilityEquity)}</Typography>
+                    <Typography variant='subtitle2'>{formatReportMoney(liabilityEquity)}</Typography>
                   </TableCell>
                 ))}
               </TableRow>
             </TableBody>
           </Table>
-        </TableContainer>
+        </ComparisonTableContainer>
       )}
     </Paper>
   )

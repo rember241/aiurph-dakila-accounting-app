@@ -25,11 +25,15 @@ export const createFiscalYearSchema = z
     }
   )
 
+export const reasonSchema = z.string().trim().min(1, 'Enter a reason').max(500, 'Maximum 500 characters')
+
 export const transitionPeriodStatusSchema = z.object({
+  reason: reasonSchema,
   status: z.enum(PERIOD_STATUS)
 })
 
 export const updateFiscalYearSchema = z.object({
+  reason: reasonSchema.optional(),
   code: z.string().min(1, 'Code is required').max(20, 'Max 20 characters'),
   name: z.string().min(1, 'Name is required').max(50, 'Max 50 characters'),
   status: z.enum(FISCAL_YEAR_STATUS)

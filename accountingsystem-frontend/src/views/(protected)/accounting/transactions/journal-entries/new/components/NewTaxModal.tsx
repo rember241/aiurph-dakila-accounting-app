@@ -3,12 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 
 import {
   Box,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
   DialogContentText,
-  DialogTitle,
   FormControlLabel,
   FormHelperText,
   InputAdornment,
@@ -16,6 +11,9 @@ import {
   Switch,
   TextField
 } from '@mui/material'
+
+import { QuickSetupDialog } from './QuickSetupDialog'
+import { JournalInputVatChoice } from '@views/(protected)/accounting/setup/taxes/components/JournalInputVatChoice'
 
 import type { TaxFormValues, TaxSubmitValues } from '@/features/(protected)/accounting/setup/taxes/model/taxes.types'
 import { CreateTaxSchema } from '@/features/(protected)/accounting/setup/taxes/model/taxes.schema'
@@ -25,7 +23,7 @@ import { numberInputFormatter } from '@/utils/numberInputFormatter'
 interface ModalProps {
   open: boolean
   onClose: () => void
-  onSubmit: (newFundSource: TaxSubmitValues) => void
+  onSubmit: (newFundSource: TaxSubmitValues) => void | Promise<void>
   isSubmitting: boolean
 }
 
@@ -33,6 +31,7 @@ interface ModalProps {
 const defaultValues: TaxFormValues = {
   name: '',
   rate: '',
+  journalInputVat: false,
   status: 'active'
 }
 
@@ -43,92 +42,84 @@ function NewTaxModal({ open, onClose, onSubmit, isSubmitting }: ModalProps) {
     control,
     register,
     handleSubmit,
-    formState: { errors, isDirty }
+    formState: { errors, isDirty, isSubmitting: validating }
   } = useForm<TaxFormValues>({
     resolver: zodResolver(CreateTaxSchema),
     defaultValues: defaultValues
   })
 
   return (
-    <Dialog fullWidth maxWidth='sm' open={open} onClose={onClose}>
-      <DialogTitle>Add New Tax Rate</DialogTitle>
-
-      {/* Fields */}
-      <DialogContent>
-        <Stack gap={5} onSubmit={event => event.preventDefault()} component={'form'} alignItems='stretch' justifyContent='flex-start'>
-          {/* Tax Name */}
-          <Stack gap={2}>
-            <DialogContentText>Tax Name</DialogContentText>
-            <TextField
-              placeholder='Enter a tax name'
-              error={!!errors.name}
-              disabled={isSubmitting}
-              {...register('name')}
-              helperText={errors.name?.message}
-            />
-          </Stack>
-
-          {/* Tax rate */}
-          <Stack gap={2}>
-            <DialogContentText>Tax Rate</DialogContentText>
-            <TextField
-              placeholder="Enter the tax's rate"
-              error={!!errors.rate}
-              disabled={isSubmitting}
-              helperText={errors.rate?.message}
-              {...register('rate', {
-                onChange: numberInputFormatter
-              })}
-              slotProps={{
-                input: { endAdornment: <InputAdornment position='end'>&#37;</InputAdornment> }
-              }}
-            />
-          </Stack>
-
-          {/* Tax Status */}
-          <Controller
-            name='status'
-            control={control}
-            render={({ field }) => (
-              <Box>
-                <FormControlLabel
-                  disabled={isSubmitting}
-                  label={`${field.value === 'active' ? 'Active' : 'Inactive'} Tax Rate`}
-                  control={
-                    <Switch
-                      size='medium'
-                      id='tax-status'
-                      checked={field.value === 'active'}
-                      onChange={(_, checked) => field.onChange(checked ? 'active' : 'inactive')}
-                    />
-                  }
-                />
-                <FormHelperText>Inactive taxes cannot be used when creating journal entries</FormHelperText>
-              </Box>
-            )}
+    <QuickSetupDialog
+      title='Add New Tax Rate'
+      open={open}
+      dirty={isDirty}
+      submitting={isSubmitting || validating}
+      reset={reset}
+      close={onClose}
+      submit={handleSubmit(data => onSubmit(data as TaxSubmitValues))}
+    >
+      <Stack
+        gap={5}
+        onSubmit={event => event.preventDefault()}
+        component={'form'}
+        alignItems='stretch'
+        justifyContent='flex-start'
+      >
+        {/* Tax Name */}
+        <Stack gap={2}>
+          <DialogContentText>Tax Name</DialogContentText>
+          <TextField
+            placeholder='Enter a tax name'
+            error={!!errors.name}
+            disabled={isSubmitting || validating}
+            {...register('name')}
+            helperText={errors.name?.message}
           />
         </Stack>
-      </DialogContent>
 
-      {/* Buttons */}
-      <DialogActions>
-        {/* Close Button */}
-        <Button
-          color={isDirty ? 'error' : 'secondary'}
-          onClick={() => {
-            onClose()
-            reset()
-          }}
-        >
-          {isDirty ? 'Discard' : 'Close'}
-        </Button>
+        {/* Tax rate */}
+        <Stack gap={2}>
+          <DialogContentText>Tax Rate</DialogContentText>
+          <TextField
+            placeholder="Enter the tax's rate"
+            error={!!errors.rate}
+            disabled={isSubmitting || validating}
+            helperText={errors.rate?.message}
+            {...register('rate', {
+              onChange: numberInputFormatter
+            })}
+            slotProps={{
+              input: { endAdornment: <InputAdornment position='end'>&#37;</InputAdornment> }
+            }}
+          />
+        </Stack>
 
-        {/* Add Button */}
-        <Button variant='contained' onClick={() => handleSubmit(data => onSubmit(data as TaxSubmitValues))()}>
-          Add
-        </Button>
-      </DialogActions>
-    </Dialog>
+        <JournalInputVatChoice control={control} disabled={isSubmitting || validating} />
+
+        {/* Tax Status */}
+        <Controller
+          name='status'
+          control={control}
+          render={({ field }) => (
+            <Box>
+              <FormControlLabel
+                disabled={isSubmitting || validating}
+                label={`${field.value === 'active' ? 'Active' : 'Inactive'} Tax Rate`}
+                control={
+                  <Switch
+                    size='medium'
+                    id='tax-status'
+                    checked={field.value === 'active'}
+                    onChange={(_, checked) => field.onChange(checked ? 'active' : 'inactive')}
+                  />
+                }
+              />
+              <FormHelperText>Inactive rates are unavailable for new selections.</FormHelperText>
+            </Box>
+          )}
+        />
+      </Stack>
+    </QuickSetupDialog>
   )
 }
 

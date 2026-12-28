@@ -21,6 +21,7 @@ final class CreateFiscalYearData
         public readonly Carbon $start,
         public readonly Carbon $end,
         public readonly bool   $isCurrent,
+        public readonly ?string $reason = null,
     )
     {
     }
@@ -33,6 +34,7 @@ final class CreateFiscalYearData
             start: Carbon::parse($payload['start_date']),
             end: Carbon::parse($payload['end_date']),
             isCurrent: (bool)($payload['is_current'] ?? false),
+            reason: $payload['reason'] ?? null,
         );
     }
 }

@@ -1,14 +1,9 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-
-import { useRouter } from 'next/navigation'
-
-import { toast, ToastContainer } from 'react-toastify'
+import { useMemo, useState } from 'react'
 
 import {
   Button,
-  Checkbox,
   Divider,
   IconButton,
   MenuItem,
@@ -25,196 +20,87 @@ import dayjs from 'dayjs'
 import CustomPageHeader from '@components/app/CustomPageHeader'
 import PeriodRangePicker from '@components/app/Accounting/PeriodRangePicker'
 import MultipleAccountSelect from '@components/app/Accounting/MultipleAccountSelect'
-import { useAccountsTreeQuery } from '@/features/(protected)/accounting/setup/chart-of-accounts/api/accounts.queries'
-import { groupAccounts } from '@/utils/journal-entries/groupAccounts'
+import { reportAccounts } from '@/features/(protected)/accounting/reports/report-accounts'
+import { formatReportMoney, ReportDecimal } from '@/features/(protected)/accounting/reports/report-money'
 import IncomeStatementReportBody from '@views/(protected)/accounting/reports/income-statement/components/IncomeStatementReportBody'
-import {
-  useDownloadIncomeStatement,
-  useGenerateIncomeStatementQuery
-} from '@/features/(protected)/accounting/reports/income-statement/api/income-statement.queries'
-import CustomDrawer from '@components/app/CustomDrawer'
+import { useGenerateIncomeStatementQuery } from '@/features/(protected)/accounting/reports/income-statement/api/income-statement.queries'
+import CustomDrawer from '@components/app/Accounting/CustomDrawer'
+import DrawerActions from '@components/app/DrawerActions'
+import { validPriorPeriod, validRange } from '@components/app/Accounting/reportDates'
 import AccountTransactionsModal from '@components/app/Accounting/AccountTransactionsModal'
 import type { IncomeStatementAccount } from '@/features/(protected)/accounting/reports/income-statement/model/income-statement.types'
-import PromptUserCard from '@components/app/Accounting/PromptUserCard'
-import { useMeQuery } from '@/features/auth/api/auth.queries'
-import SpinnerCard from '@components/app/Accounting/SpinnerCard'
-import FilterPromptCard from '@components/app/Accounting/FilterPromptCard'
-import ReportHeader from '@components/app/Accounting/ReportHeader'
+import { AppliedHeader, CurrencyReview, NoReportAccounts, ReportNotice, ReportScope, type ReportProps } from '../ReportScope'
 import PrintableReportFrame from '@components/app/Accounting/PrintableReportFrame'
 import ReportSummaryCards from '@components/app/Accounting/ReportSummaryCards'
-import { useCompanySettingsQuery } from '@/features/(protected)/settings/api/settings.queries'
-import { currencyFormatter } from '@/utils/currencyFormatter'
 
-function IncomeStatementPage() {
-  // Redirect to the COA page
-  const router = useRouter()
-
+function IncomeStatement({ companyId, companyName, companySettings, accountsData }: ReportProps) {
   // Filter drawer states
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [startDate, setStartDate] = useState<Dayjs>(dayjs().startOf('month'))
   const [endDate, setEndDate] = useState<Dayjs>(dayjs().endOf('month'))
-  const [selectedAccounts, setSelectedAccounts] = useState<string[]>([])
+  const [accountSelection, setSelectedAccounts] = useState<string[] | null>(null)
   const [compareWithOption, setCompareWithOption] = useState<'period' | 'fiscalYear' | 'specific' | ''>('')
   const [numberOfPeriods, setNumberOfPeriods] = useState<number>(1)
   const [compareStartDate, setCompareStartDate] = useState<Dayjs>(dayjs().subtract(1, 'month').startOf('month'))
   const [compareEndDate, setCompareEndDate] = useState<Dayjs>(dayjs().subtract(1, 'month').endOf('month'))
 
-  /*
-   * Separate copy of the filter options to avoid updating the report display when changing filters.
-   * Some of these are also used as parameters for the download feature of the Income Statement report
-   */
-  const [headerStartDate, setHeaderStartDate] = useState<Dayjs>(dayjs().startOf('month'))
-  const [headerEndDate, setHeaderEndDate] = useState<Dayjs>(dayjs().endOf('month'))
-  const [dateText, setDateText] = useState<string>('')
-  const [headerAccounts, setHeaderAccounts] = useState<string[]>([])
-  const [compareWithCopy, setCompareWithCopy] = useState<'period' | 'fiscalYear' | 'specific' | ''>('')
-  const [numberOfPeriodsCopy, setNumberOfPeriodsCopy] = useState<number>(1)
-  const [compareStartDateCopy, setCompareStartDateCopy] = useState<Dayjs>(dayjs().startOf('month'))
-  const [compareEndDateCopy, setCompareEndDateCopy] = useState<Dayjs>(dayjs().endOf('month'))
-
   // Account transaction modal state and content
-  const [isModalOpen, setIsModalOpen] = useState<boolean>(false)
   const [accountToView, setAccountToView] = useState<IncomeStatementAccount | null>(null)
 
-  // TanStack Query to fetch user data
-  const { data: userData } = useMeQuery()
-  const { data: companySettings } = useCompanySettingsQuery()
-
-  // TanStack Query hook to fetch accounts
-  const { data: accountsData } = useAccountsTreeQuery()
-
-  // TanStack Query hook to download the income statement
-  const { mutateAsync: downloadReport } = useDownloadIncomeStatement()
-
-  // TanStack Query hook to fetch income statement data
-  const {
-    data: reportData,
-    refetch: fetchReportData,
-    isFetching: isReportFetching
-  } = useGenerateIncomeStatementQuery({
-    startDate: startDate.format('YYYY-MM-DD'),
-    endDate: endDate.format('YYYY-MM-DD'),
-    accountIds: selectedAccounts,
-    compareWith: compareWithOption,
-    numberOfPeriods,
-    compareStartDate: compareStartDate.format('YYYY-MM-DD'),
-    compareEndDate: compareEndDate.format('YYYY-MM-DD')
-  })
+  const datesValid =
+    validRange(startDate, endDate) &&
+    (compareWithOption !== 'specific' || validPriorPeriod(startDate, compareStartDate, compareEndDate))
 
   // Group posting accounts by their core types and extract only revenue and expense accounts for the dropdown component
   const accountOptions = useMemo(() => {
-    if (!accountsData?.data.length) return []
-
-    const groupedAccounts = groupAccounts(accountsData.data)
+    const groupedAccounts = reportAccounts(accountsData.data)
 
     return groupedAccounts.filter(account => account.type === 'revenue' || account.type === 'expense')
   }, [accountsData])
 
-  // Pre-select all accounts when the options have loaded
-  useEffect(() => {
-    setSelectedAccounts(accountOptions.map(account => account.id))
-  }, [accountOptions])
+  const selectedAccounts = accountSelection ?? accountOptions.map(account => account.id)
 
-  // Handle report generation. Runs silently (no toast) for the automatic first-load preview
-  const handleReportGeneration = async (options?: { silent?: boolean }) => {
-    if (options?.silent) {
-      await fetchReportData()
-    } else {
-      toast.dismiss()
+  const report = useGenerateIncomeStatementQuery(
+    companyId,
+    {
+      startDate: startDate.format('YYYY-MM-DD'),
+      endDate: endDate.format('YYYY-MM-DD'),
+      accountIds: selectedAccounts,
+      compareWith: compareWithOption,
+      numberOfPeriods,
+      compareStartDate: compareStartDate.format('YYYY-MM-DD'),
+      compareEndDate: compareEndDate.format('YYYY-MM-DD')
+    },
+    accountOptions.length > 0
+  )
 
-      await toast.promise(fetchReportData, {
-        pending: 'Generating report...',
-        success: 'Report generated successfully!',
-        error: {
-          render: ({ data }: { data: any }) => {
-            const backendMessage = data?.response?.data?.message
+  const { data: reportData, busy: isReportFetching } = report
+  const hasProfit = new ReportDecimal(reportData?.netTotal[0] ?? 0).gte(0)
+  const partial = reportData?.isPartial ?? false
+  const title = partial ? 'Income Statement — Partial statement' : 'Income Statement'
+  const headerStartDate = dayjs(report.applied?.startDate)
+  const headerEndDate = dayjs(report.applied?.endDate)
 
-            return backendMessage ?? `Error generating report`
-          }
-        }
-      })
-    }
-
-    // Update the copies of the filter options
-    setHeaderStartDate(startDate)
-    setHeaderEndDate(endDate)
-    setHeaderAccounts(selectedAccounts)
-    setCompareWithCopy(compareWithOption)
-    setNumberOfPeriodsCopy(numberOfPeriods)
-    setCompareStartDateCopy(compareStartDate)
-    setCompareEndDateCopy(compareEndDate)
-
-    // Change the date text for the ReportHeader
-    const startDateText = startDate.format('MMMM DD, YYYY')
-    const endDateText = endDate.format('MMMM DD, YYYY')
-
-    startDate.isSame(endDate)
-      ? setDateText('For Today')
-      : setDateText(`For the period of ${startDateText} to ${endDateText}`)
-  }
-
-  // Automatically generate a preview report on first load once accounts are pre-selected
-  const hasAutoGeneratedRef = useRef(false)
-
-  useEffect(() => {
-    if (!hasAutoGeneratedRef.current && accountOptions.length > 0 && selectedAccounts.length > 0) {
-      hasAutoGeneratedRef.current = true
-      handleReportGeneration({ silent: true })
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountOptions, selectedAccounts])
-
-  // Handle report download
-  const handleReportDownload = async (fileType: 'pdf' | 'csv' | 'xlsx') => {
-    toast.dismiss()
-
-    await toast.promise(
-      downloadReport({
-        startDate: headerStartDate.format('YYYY-MM-DD'),
-        endDate: headerEndDate.format('YYYY-MM-DD'),
-        accountIds: headerAccounts,
-        compareWith: compareWithCopy,
-        numberOfPeriods: numberOfPeriodsCopy,
-        compareStartDate: compareStartDateCopy.format('YYYY-MM-DD'),
-        compareEndDate: compareEndDateCopy.format('YYYY-MM-DD'),
-        fileType: fileType
-      }),
-      {
-        pending: 'Downloading report...',
-        error: {
-          render: ({ data }: { data: any }) => {
-            const backendMessage = data?.response?.data?.message
-
-            return backendMessage ?? `Error downloading report`
-          }
-        }
-      }
-    )
-  }
-
-  const handlePrint = () => {
-    window.print()
-  }
+  const dateText = headerStartDate.isSame(headerEndDate, 'day')
+    ? `For ${headerStartDate.format('MMMM DD, YYYY')}`
+    : `${headerStartDate.format('MMMM DD, YYYY')} to ${headerEndDate.format('MMMM DD, YYYY')}`
 
   return (
     <>
-      {/* Toast Notification */}
-      <ToastContainer stacked autoClose={2500} position='top-center' />
-
       {/* Income Statement Header */}
       <CustomPageHeader
         title='Income Statement'
-        description='Summary of revenues, expenses, and net profit/loss over a specific period'
+        description='Revenue, gains, expenses and net profit or loss for the selected period'
       >
         {/* Hide buttons if no accounts have been made */}
-        {(accountsData || accountOptions.length !== 0) && (
+        {accountOptions.length !== 0 && (
           <Stack gap={2} direction='row' alignItems='center' justifyContent='flex-end'>
             {/* Filter Button */}
             <Button
               color='secondary'
               startIcon={<i className='bx-slider' />}
               onClick={() => setIsDrawerOpen(true)}
-              disabled={!accountOptions.length || isReportFetching}
+              disabled={!accountOptions.length || isReportFetching || report.exporting}
             >
               Filters
             </Button>
@@ -230,8 +116,14 @@ function IncomeStatementPage() {
                 <Button
                   color='primary'
                   variant='contained'
-                  onClick={() => handleReportGeneration()}
-                  disabled={selectedAccounts.length == 0 || !accountOptions.length || isReportFetching}
+                  onClick={report.generate}
+                  disabled={
+                    !datesValid ||
+                    !selectedAccounts.length ||
+                    !accountOptions.length ||
+                    isReportFetching ||
+                    report.exporting
+                  }
                 >
                   Generate
                 </Button>
@@ -243,19 +135,19 @@ function IncomeStatementPage() {
 
       {/* Filter Drawer */}
       <CustomDrawer
+        allowDismiss
         width={560}
         title='Filter Options'
         subtitle='Configure date ranges and select accounts'
         open={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
       >
-        <Stack height='100%' sx={{ p: 5 }} alignItems='flex-start' justifyContent='space-between'>
-          <Stack gap={5} alignItems='flex-start' justifyContent='flex-start'>
+        <Stack gap={4} sx={{ p: 5, minHeight: '100%' }} justifyContent='space-between'>
+          <Stack gap={5} alignItems='flex-start'>
             {/* Date Range Picker */}
             <Stack gap={1} width='100%' alignItems='flex-start'>
               <Typography variant='h6'>Date Range</Typography>
               <PeriodRangePicker
-                withLabels={false}
                 disabled={!accountOptions.length || isReportFetching}
                 startDate={startDate}
                 endDate={endDate}
@@ -265,27 +157,12 @@ function IncomeStatementPage() {
             </Stack>
 
             {/* Account Selection */}
-            <Stack sx={{ width: '100%' }} gap={1} alignItems='flex-start'>
-              <Typography variant='h6'>Accounts</Typography>
-              <Stack sx={{ width: '100%' }} gap={2} direction='row' alignItems='center'>
-                <MultipleAccountSelect
-                  withLabel={false}
-                  disabled={!accountOptions.length || isReportFetching}
-                  accounts={accountOptions}
-                  selectedAccounts={selectedAccounts}
-                  setSelectedAccounts={setSelectedAccounts}
-                />
-
-                <Checkbox
-                  checked={selectedAccounts.length === accountOptions.length}
-                  onClick={() =>
-                    selectedAccounts.length === accountOptions.length
-                      ? setSelectedAccounts([])
-                      : setSelectedAccounts(accountOptions.map(account => account.id))
-                  }
-                />
-              </Stack>
-            </Stack>
+            <MultipleAccountSelect
+              disabled={!accountOptions.length || isReportFetching}
+              accounts={accountOptions}
+              selectedAccounts={selectedAccounts}
+              setSelectedAccounts={setSelectedAccounts}
+            />
 
             <Divider flexItem sx={{ width: '98%' }} />
 
@@ -293,6 +170,7 @@ function IncomeStatementPage() {
             <Stack width='98%' gap={1}>
               <Typography variant='h6'>Compare With</Typography>
               <Select
+                inputProps={{ 'aria-label': 'Compare with' }}
                 fullWidth
                 displayEmpty
                 value={compareWithOption}
@@ -328,11 +206,13 @@ function IncomeStatementPage() {
                   }}
                   slotProps={{
                     htmlInput: {
+                      'aria-label': compareWithOption === 'period' ? 'Number of periods' : 'Number of years',
                       style: { textAlign: 'center' }
                     },
                     input: {
                       startAdornment: (
                         <IconButton
+                          aria-label='Decrease comparison count'
                           onClick={() => {
                             if (numberOfPeriods != 1) setNumberOfPeriods(numberOfPeriods - 1)
                           }}
@@ -342,6 +222,7 @@ function IncomeStatementPage() {
                       ),
                       endAdornment: (
                         <IconButton
+                          aria-label='Increase comparison count'
                           onClick={() => {
                             if (numberOfPeriods != 36) setNumberOfPeriods(numberOfPeriods + 1)
                           }}
@@ -363,7 +244,6 @@ function IncomeStatementPage() {
               <Stack gap={1} width='100%' alignItems='flex-start'>
                 <Typography variant='h6'>Period to Compare With</Typography>
                 <PeriodRangePicker
-                  withLabels={false}
                   disabled={!accountOptions.length || isReportFetching}
                   startDate={compareStartDate}
                   endDate={compareEndDate}
@@ -375,99 +255,91 @@ function IncomeStatementPage() {
           </Stack>
 
           {/* Filter Buttons */}
-          <Stack direction='row' gap={2} justifyContent='flex-start' alignItems='center'>
+          {!datesValid && (
+            <Typography role='alert' color='error'>
+              {validRange(startDate, endDate)
+                ? 'Choose a valid comparison period ending before the report starts.'
+                : 'Check the start and end dates.'}
+            </Typography>
+          )}
+          <DrawerActions>
+            <Button color='secondary' onClick={() => setIsDrawerOpen(false)}>
+              Close
+            </Button>
             <Button
               color='primary'
               variant='contained'
+              disabled={!datesValid || !selectedAccounts.length || !accountOptions.length || isReportFetching}
               onClick={() => {
                 setIsDrawerOpen(false)
-                handleReportGeneration()
+                report.generate()
               }}
             >
               Generate
             </Button>
-
-            <Button variant='outlined' color='secondary' onClick={() => setIsDrawerOpen(false)}>
-              Close
-            </Button>
-          </Stack>
+          </DrawerActions>
         </Stack>
       </CustomDrawer>
 
-      {!accountsData ? (
-        <>
-          {/* Show spinner if accounts are still being fetched */}
-          <SpinnerCard />
-        </>
-      ) : accountOptions.length === 0 ? (
-        <>
-          {/* Prompt user to make an account if no accounts can be selected */}
-          <PromptUserCard
-            icon='bx-book'
-            mainText='No accounts yet'
-            subText='To get your Income Statement ready, simply set up at least one Revenue and Expense accounts.'
-            buttonText='Create Account'
-            buttonAction={() => router.push('/accounting/setup/accounts')}
-          />
-        </>
+      {accountOptions.length === 0 ? (
+        <NoReportAccounts description='Set up revenue and expense accounts to generate an income statement.' />
       ) : !reportData ? (
-        <FilterPromptCard
-          mainText='Configure report filters or generate the report with pre-selected filters'
-          subText='(By default, all accounts have been selected, and the date range has been set to this month)'
-        />
+        <ReportNotice report={report} />
       ) : (
         <Stack gap={5} direction='column' alignItems='stretch' justifyContent='flex-start'>
-          <ReportHeader
-            companyName={userData?.user?.company?.name ?? ''}
-            reportType={'Income Statement'}
+          <ReportNotice report={report} />
+          <AppliedHeader
+            ready={report.ready}
+            companyName={companyName}
+            reportType={title}
             dateText={dateText}
-            isLoading={isReportFetching}
-            handleDownload={handleReportDownload}
-            handlePrint={handlePrint}
-            status={{
-              label: (reportData?.netTotal[0] ?? 0) >= 0 ? 'Net profit' : 'Net loss',
-              color: (reportData?.netTotal[0] ?? 0) >= 0 ? 'success' : 'error'
-            }}
+            isLoading={false}
+            handleDownload={format => report.download?.(format, partial)}
+            exporting={report.exporting}
+            handlePrint={report.print}
+            status={
+              partial
+                ? { label: `${report.applied?.accountIds.length} accounts selected`, color: 'warning' }
+                : { label: hasProfit ? 'Net profit' : 'Net loss', color: hasProfit ? 'success' : 'error' }
+            }
           />
 
           <ReportSummaryCards
-            loading={isReportFetching}
+            loading={false}
             items={[
               {
                 label: 'Total Revenue',
-                value: currencyFormatter.format(reportData?.totalRevenue[0] ?? 0),
+                value: formatReportMoney(reportData.totalRevenue[0]),
                 icon: 'bx-trending-up',
                 tone: 'success'
               },
               {
                 label: 'Total Expenses',
-                value: currencyFormatter.format(reportData?.totalExpense[0] ?? 0),
+                value: formatReportMoney(reportData.totalExpense[0]),
                 icon: 'bx-trending-down',
                 tone: 'error'
               },
               {
                 label: 'Net Profit / Loss',
-                value: currencyFormatter.format(reportData?.netTotal[0] ?? 0),
+                value: formatReportMoney(reportData.netTotal[0]),
                 icon: 'bx-line-chart',
-                tone: (reportData?.netTotal[0] ?? 0) >= 0 ? 'info' : 'warning',
-                caption: `${reportData?.accounts.length ?? 0} accounts shown`
+                tone: hasProfit ? 'info' : 'warning',
+                caption: `${new Set(reportData.accounts.map(account => account.id)).size} accounts shown`
               }
             ]}
           />
 
           <PrintableReportFrame
             company={companySettings}
-            fallbackCompanyName={userData?.user?.company?.name ?? ''}
-            documentTitle='Income Statement'
+            fallbackCompanyName={companyName}
+            documentTitle={title}
             subtitle={dateText}
           >
+            <CurrencyReview message={report.currencyReview} />
             <IncomeStatementReportBody
               data={reportData}
-              isLoading={isReportFetching}
-              handleViewingTransaction={account => {
-                setAccountToView(account)
-                setIsModalOpen(true)
-              }}
+              isLoading={false}
+              handleViewingTransaction={setAccountToView}
             />
           </PrintableReportFrame>
         </Stack>
@@ -475,14 +347,16 @@ function IncomeStatementPage() {
 
       {/* Account Transaction Modal */}
       <AccountTransactionsModal
-        open={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        open={report.ready && !!accountToView && !!reportData?.accounts.includes(accountToView)}
+        onClose={() => setAccountToView(null)}
         account={accountToView}
         startDate={headerStartDate}
-        endDate={headerEndDate}
+        endDate={headerEndDate.endOf('day')}
       />
     </>
   )
 }
 
-export default IncomeStatementPage
+export default function IncomeStatementPage() {
+  return <ReportScope page={IncomeStatement} />
+}

@@ -4,48 +4,28 @@ namespace Modules\Accounting\Http\Resources\Settings;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Modules\Accounting\Http\Requests\Settings\UpdateAccountingDefaultsRequest;
+use Modules\Accounting\Models\ChartOfAccounts\Account;
 
 class AccountingDefaultsResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        return [
-            'accounts_receivable_account_id' => $this->accounts_receivable_account_id,
-            'accounts_receivable_account'     => $this->whenLoaded('accountsReceivableAccount', fn () => $this->accountsReceivableAccount ? [
-                'id'   => $this->accountsReceivableAccount->id,
-                'code' => $this->accountsReceivableAccount->code,
-                'name' => $this->accountsReceivableAccount->name,
-            ] : null),
+        // Never adopt the old unscoped singleton as a company's accounting policy.
+        $keys = array_keys(UpdateAccountingDefaultsRequest::TYPES);
+        $ids = array_map(fn ($key) => $this->resource->getAttribute('default_'.$key), $keys);
+        $accounts = Account::query()->where('company_id', $this->resource->getKey())
+            ->whereIn('id', array_filter($ids))->get(['id', 'code', 'name'])->keyBy('id');
+        $data = ['updated_at' => $this->updated_at];
+        foreach ($keys as $i => $key) {
+            $account = $accounts->get($ids[$i]);
+            $data[$key] = $account?->id;
+            $data[substr($key, 0, -3)] = $account?->only(['id', 'code', 'name']);
+            if ($ids[$i] && ! $account) {
+                $data['review_required'][] = $key;
+            }
+        }
 
-            'sales_income_account_id' => $this->sales_income_account_id,
-            'sales_income_account'    => $this->whenLoaded('salesIncomeAccount', fn () => $this->salesIncomeAccount ? [
-                'id'   => $this->salesIncomeAccount->id,
-                'code' => $this->salesIncomeAccount->code,
-                'name' => $this->salesIncomeAccount->name,
-            ] : null),
-
-            'inventory_asset_account_id' => $this->inventory_asset_account_id,
-            'inventory_asset_account'    => $this->whenLoaded('inventoryAssetAccount', fn () => $this->inventoryAssetAccount ? [
-                'id'   => $this->inventoryAssetAccount->id,
-                'code' => $this->inventoryAssetAccount->code,
-                'name' => $this->inventoryAssetAccount->name,
-            ] : null),
-
-            'cogs_account_id' => $this->cogs_account_id,
-            'cogs_account'    => $this->whenLoaded('cogsAccount', fn () => $this->cogsAccount ? [
-                'id'   => $this->cogsAccount->id,
-                'code' => $this->cogsAccount->code,
-                'name' => $this->cogsAccount->name,
-            ] : null),
-
-            'sales_tax_payable_account_id' => $this->sales_tax_payable_account_id,
-            'sales_tax_payable_account'    => $this->whenLoaded('salesTaxPayableAccount', fn () => $this->salesTaxPayableAccount ? [
-                'id'   => $this->salesTaxPayableAccount->id,
-                'code' => $this->salesTaxPayableAccount->code,
-                'name' => $this->salesTaxPayableAccount->name,
-            ] : null),
-
-            'updated_at' => $this->updated_at,
-        ];
+        return $data;
     }
 }

@@ -1,8 +1,7 @@
 import { Fragment, useMemo, useState } from 'react'
 
-import Decimal from 'decimal.js'
-
 import {
+  ButtonBase,
   Chip,
   IconButton,
   Link,
@@ -12,6 +11,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableFooter,
   TableHead,
   TableRow,
@@ -19,7 +19,7 @@ import {
 } from '@mui/material'
 
 import type { TrialBalanceAccount } from '@/features/(protected)/accounting/reports/trial-balance/model/trial-balance.types'
-import { currencyFormatter } from '@/utils/currencyFormatter'
+import { formatReportMoney, ReportDecimal, reportTotals } from '@/features/(protected)/accounting/reports/report-money'
 import { AccountJournalEntriesCollapse } from '@components/app/Accounting/AccountJournalEntriesCollapse'
 
 // Props to this functional component
@@ -64,25 +64,9 @@ function TrialBalanceReportBody({ data, isLoading, handleViewingTransaction }: R
     })
   }
 
-  // Utility function to compute the totals of the debit and credit side
-  const computeTotalsByNormalBalance = (accounts: TrialBalanceAccount[]) => {
-    return accounts.reduce(
-      (totals, account) => {
-        totals.debit = totals.debit.plus(account.debit)
-        totals.credit = totals.credit.plus(account.credit)
-
-        return totals
-      },
-      {
-        debit: new Decimal(0),
-        credit: new Decimal(0)
-      }
-    )
-  }
-
   // Compute the debit/credit sides per section, plus grand totals
   const { grandTotal, sectionTotals } = useMemo(() => {
-    const zero = { debit: new Decimal(0), credit: new Decimal(0) }
+    const zero = { debit: new ReportDecimal(0), credit: new ReportDecimal(0) }
 
     if (!data) {
       return {
@@ -92,15 +76,15 @@ function TrialBalanceReportBody({ data, isLoading, handleViewingTransaction }: R
     }
 
     return {
-      grandTotal: computeTotalsByNormalBalance(data),
+      grandTotal: reportTotals(data),
       sectionTotals: Object.fromEntries(
-        SECTIONS.map(section => [section.key, computeTotalsByNormalBalance(data.filter(a => a.type === section.key))])
+        SECTIONS.map(section => [section.key, reportTotals(data.filter(a => a.type === section.key))])
       )
     }
   }, [data])
 
   return (
-    <Paper sx={{ p: 5 }}>
+    <Paper sx={{ p: { xs: 2, sm: 5 } }}>
       <Stack alignItems='center' justifyContent='center'>
         {isLoading ? (
           <>
@@ -110,8 +94,13 @@ function TrialBalanceReportBody({ data, isLoading, handleViewingTransaction }: R
             <Skeleton width='75%' height='60px' />
           </>
         ) : (
-          <>
-            <Table sx={{ width: '75%' }}>
+          <TableContainer
+            role='region'
+            aria-label='Trial balance by account'
+            tabIndex={0}
+            sx={{ '@media print': { overflow: 'visible' } }}
+          >
+            <Table>
               {/* Table Header */}
               <TableHead sx={{ backgroundColor: theme => theme.palette.background.default }}>
                 <TableRow sx={{ borderBottom: theme => `4px solid ${theme.palette.divider}` }}>
@@ -139,23 +128,31 @@ function TrialBalanceReportBody({ data, isLoading, handleViewingTransaction }: R
                         onClick={() => toggleSection(section.key)}
                       >
                         <TableCell>
-                          <Stack direction='row' alignItems='center' gap={1}>
-                            <i className={isHidden ? 'bx bx-caret-right' : 'bx bx-caret-down'} />
-                            <Typography sx={{ fontWeight: 'bold' }}>{section.label}</Typography>
+                          <ButtonBase
+                            aria-expanded={!isHidden}
+                            sx={{
+                              gap: 1,
+                              minHeight: 44,
+                              fontWeight: 700,
+                              '&.Mui-focusVisible': { outline: '2px solid' }
+                            }}
+                          >
+                            <i aria-hidden className={isHidden ? 'bx bx-caret-right' : 'bx bx-caret-down'} />
+                            {section.label}
                             <Chip size='small' variant='tonal' label={accounts.length} sx={{ ml: 1 }} />
-                          </Stack>
+                          </ButtonBase>
                         </TableCell>
                         <TableCell align='right'>
                           {isHidden && (
                             <Typography variant='body2' sx={{ fontWeight: 'bold' }}>
-                              {currencyFormatter.format(totals.debit.toNumber())}
+                              {formatReportMoney(totals.debit)}
                             </Typography>
                           )}
                         </TableCell>
                         <TableCell align='right'>
                           {isHidden && (
                             <Typography variant='body2' sx={{ fontWeight: 'bold' }}>
-                              {currencyFormatter.format(totals.credit.toNumber())}
+                              {formatReportMoney(totals.credit)}
                             </Typography>
                           )}
                         </TableCell>
@@ -176,7 +173,8 @@ function TrialBalanceReportBody({ data, isLoading, handleViewingTransaction }: R
                                     <IconButton
                                       size='small'
                                       onClick={() => toggleAccount(account.id)}
-                                      aria-label={isExpanded ? 'Collapse journal entries' : 'Expand journal entries'}
+                                      aria-expanded={isExpanded}
+                                      aria-label={`${isExpanded ? 'Collapse' : 'Expand'} journal entries for ${account.name}`}
                                     >
                                       <i
                                         className='bx-chevron-right'
@@ -187,7 +185,11 @@ function TrialBalanceReportBody({ data, isLoading, handleViewingTransaction }: R
                                         }}
                                       />
                                     </IconButton>
-                                    <Link component='button' color='textPrimary' onClick={() => handleViewingTransaction(account)}>
+                                    <Link
+                                      component='button'
+                                      color='textPrimary'
+                                      onClick={() => handleViewingTransaction(account)}
+                                    >
                                       {account.name}
                                     </Link>
                                     {account.isContra && (
@@ -196,10 +198,10 @@ function TrialBalanceReportBody({ data, isLoading, handleViewingTransaction }: R
                                   </Stack>
                                 </TableCell>
                                 <TableCell align='right'>
-                                  {account.debit !== 0 ? currencyFormatter.format(account.debit) : ''}
+                                  {new ReportDecimal(account.debit).isZero() ? '' : formatReportMoney(account.debit)}
                                 </TableCell>
                                 <TableCell align='right'>
-                                  {account.credit !== 0 ? currencyFormatter.format(account.credit) : ''}
+                                  {new ReportDecimal(account.credit).isZero() ? '' : formatReportMoney(account.credit)}
                                 </TableCell>
                               </TableRow>
 
@@ -229,24 +231,24 @@ function TrialBalanceReportBody({ data, isLoading, handleViewingTransaction }: R
                         variant='tonal'
                         color='error'
                         size='small'
-                        label={`Out of Balance (${currencyFormatter.format(Math.abs(grandTotal.debit.minus(grandTotal.credit).toNumber()))})`}
+                        label={`Out of Balance (${formatReportMoney(grandTotal.debit.minus(grandTotal.credit).abs())})`}
                       />
                     )}
                   </TableCell>
                   <TableCell align='right'>
                     <Typography variant='body2' sx={{ fontWeight: 'bold' }}>
-                      {currencyFormatter.format(grandTotal.debit.toNumber())}
+                      {formatReportMoney(grandTotal.debit)}
                     </Typography>
                   </TableCell>
                   <TableCell align='right'>
                     <Typography variant='body2' sx={{ fontWeight: 'bold' }}>
-                      {currencyFormatter.format(grandTotal.credit.toNumber())}
+                      {formatReportMoney(grandTotal.credit)}
                     </Typography>
                   </TableCell>
                 </TableRow>
               </TableFooter>
             </Table>
-          </>
+          </TableContainer>
         )}
       </Stack>
     </Paper>

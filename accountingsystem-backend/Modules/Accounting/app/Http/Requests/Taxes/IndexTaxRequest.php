@@ -12,7 +12,7 @@ class IndexTaxRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'search' =>       ['nullable'],
+            'search' => ['nullable', 'string', 'max:255'],
             'is_paginated' => ['nullable', 'boolean'],
             'order' =>        ['nullable', 'in:asc,desc'],
             'sort' =>         ['nullable', 'in:name,rate'],

@@ -2,6 +2,7 @@
 
 namespace Modules\Accounting\Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -15,6 +16,7 @@ use Modules\Accounting\Models\JournalEntries\JournalItem;
 use Modules\Users\Models\Role;
 use Modules\Users\Models\Tenant;
 use Modules\Users\Models\TenantMembership;
+use RuntimeException;
 use Tests\TestCase;
 
 class ChartOfAccountsTenantScopingApiTest extends TestCase
@@ -65,6 +67,33 @@ class ChartOfAccountsTenantScopingApiTest extends TestCase
         ]);
     }
 
+    public function test_code_preview_skips_cross_type_collisions_and_rejects_a_stale_confirmation(): void
+    {
+        $user = $this->actingAsUserWithAbilities(['accounting.write']);
+        [$accountTypeId, $detailTypeId] = $this->seedAccountLookups();
+        $tenant = $this->createTenant($user, 'account-code-preview');
+        $other = $this->createTenant($user, 'other-code-preview');
+        $this->withHeaders($this->tenantHeaders($tenant));
+        $types = ['type' => 'asset', 'account_type_id' => $accountTypeId, 'detail_type_id' => $detailTypeId];
+        $path = '/api/v1/accounts/code-preview?'.http_build_query($types);
+        $input = $types + ['name' => 'Production equipment', 'status' => 'active', 'is_posting' => true];
+
+        Account::factory()->create(['tenant_id' => $tenant->id, 'code' => '1710', 'type' => 'asset']);
+        Account::factory()->create(['tenant_id' => $tenant->id, 'code' => '1711', 'type' => 'expense']);
+        Account::factory()->create(['tenant_id' => $other->id, 'code' => '1712', 'type' => 'liability']);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.code', '1712')
+            ->assertJsonPath('data.skipped_codes', ['1711']);
+        $this->assertDatabaseCount('accounts', 3);
+
+        $this->postJson('/api/v1/accounts', $input + ['expected_code' => '1712'])->assertCreated()
+            ->assertJsonPath('data.code', '1712');
+        $this->postJson('/api/v1/accounts', array_replace($input, ['name' => 'Second machine', 'expected_code' => '1712']))
+            ->assertUnprocessable()->assertJsonValidationErrors('expected_code');
+        $this->assertDatabaseCount('accounts', 4);
+        $this->getJson($path)->assertOk()->assertJsonPath('data.code', '1713');
+        $this->postJson('/api/v1/accounts', $input + ['code' => '1800'])->assertUnprocessable()->assertJsonValidationErrors('code');
+    }
+
     public function test_account_reads_and_stats_are_scoped_to_the_active_tenant_context(): void
     {
         $user = $this->actingAsUserWithAbilities(['accounting.read']);
@@ -101,6 +130,32 @@ class ChartOfAccountsTenantScopingApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.total', 1)
             ->assertJsonPath('data.active', 1);
+    }
+
+    public function test_a_failed_audit_does_not_create_an_account_or_consume_its_code(): void
+    {
+        $tenant = $this->createTenant($this->actingAsUserWithAbilities(['accounting.create']), 'account-audit');
+        [$type, $detail] = $this->seedAccountLookups();
+        $classification = ['type' => 'asset', 'account_type_id' => $type, 'detail_type_id' => $detail];
+        $this->withHeaders($this->tenantHeaders($tenant));
+        AuditLog::creating(static function (AuditLog $audit) {
+            if ($audit->action === 'account.created') {
+                throw new RuntimeException('Synthetic failure');
+            }
+        });
+        $this->withoutExceptionHandling();
+        try {
+            $this->postJson('/api/v1/accounts', $classification + [
+                'name' => 'Cash', 'status' => 'active', 'is_posting' => true, 'expected_code' => '1000',
+            ]);
+            $this->fail('Account creation must not commit without an audit.');
+        } catch (RuntimeException $error) {
+            $this->assertSame('Synthetic failure', $error->getMessage());
+        }
+        $this->assertDatabaseCount('accounts', 0);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'account.created']);
+        $this->getJson('/api/v1/accounts/code-preview?'.http_build_query($classification))->assertOk()
+            ->assertJsonPath('data.code', '1000');
     }
 
 
@@ -267,6 +322,19 @@ class ChartOfAccountsTenantScopingApiTest extends TestCase
             'status' => 'active',
             'is_posting' => true,
         ]));
+
+        $fund = FundSource::create(['company_id' => $tenant->id, 'name' => 'Operating Cash', 'status' => 'active']);
+        $entry = JournalEntry::create([
+            'company_id' => $tenant->id, 'prefix' => 'JE', 'entry_number' => 1, 'entry_date' => '2026-01-15',
+            'fund_source_id' => $fund->id, 'status' => 'posted', 'type' => 'general', 'amount' => 200,
+        ]);
+
+        foreach ($accounts as $account) {
+            JournalItem::create([
+                'journal_entry_id' => $entry->id, 'account_id' => $account->id, 'description' => 'Opening balance',
+                'type' => $account->type === 'asset' ? 'debit' : 'credit', 'amount' => 100,
+            ]);
+        }
 
         $query = http_build_query([
             'date' => '2026-01-31',
@@ -475,7 +543,7 @@ class ChartOfAccountsTenantScopingApiTest extends TestCase
         ]);
     }
 
-    public function test_sales_and_journal_read_roles_can_use_account_lookup_without_accounting_management_access(): void
+    public function test_journal_read_allows_account_lookup_but_legacy_sales_grants_do_not(): void
     {
         [$accountTypeId, $detailTypeId] = $this->seedAccountLookups();
         $owner = User::factory()->create();
@@ -569,13 +637,16 @@ class ChartOfAccountsTenantScopingApiTest extends TestCase
             ->assertForbidden()
             ->assertJsonPath('message', 'Insufficient company permissions.');
 
-        Sanctum::actingAs($salesUser, [], 'sanctum');
-
         $this->withHeaders($this->tenantHeaders($tenant))
             ->getJson('/api/v1/accounts?type=asset&status=active&is_posting=true')
             ->assertOk()
             ->assertJsonPath('total', 1)
             ->assertJsonPath('data.0.id', (string) $account->getKey());
+        $this->getJson('/api/v1/taxes?is_paginated=false')->assertOk();
+
+        Sanctum::actingAs($salesUser, [], 'sanctum');
+        $this->getJson('/api/v1/accounts?type=asset&status=active&is_posting=true')->assertForbidden();
+        $this->getJson('/api/v1/taxes?is_paginated=false')->assertForbidden();
     }
 
     public function test_tenant_scoped_membership_permissions_do_not_leak_between_tenants(): void

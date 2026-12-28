@@ -1,3 +1,6 @@
+import type { ReportContext } from '../../../reports/report-request'
+import { versioned } from '../../../reports/report-version'
+import { setupRequest } from '../../../setup/setup-company'
 import { laravelBrowserClient } from '@/lib/axios/auth/laravel-browser-client'
 
 import type {
@@ -9,14 +12,19 @@ import type {
  * Retrieves account data for the general ledger account page from the backend server
  *
  * @param {GeneralLedgerAccountQuery} query Includes the date ranges and account IDs
- * @return {Promise<GeneralLedgerAccount[]>} The account data to be displayed in the table
  */
-export async function fetchGeneralLedgerAccounts(query: GeneralLedgerAccountQuery): Promise<GeneralLedgerAccount[]> {
+export async function fetchGeneralLedgerAccounts(
+  query: GeneralLedgerAccountQuery,
+  { companyId, signal }: ReportContext
+) {
   const queryString = toQueryString(query)
 
-  const response = await laravelBrowserClient.get(`/api/v1/general-ledger/accounts?${queryString}`)
+  const response = await laravelBrowserClient.get<GeneralLedgerAccount[]>(
+    `/api/v1/general-ledger/accounts?${queryString}`,
+    setupRequest(companyId, signal)
+  )
 
-  return response.data as GeneralLedgerAccount[]
+  return versioned(response)
 }
 
 /**

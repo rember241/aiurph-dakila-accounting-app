@@ -5,6 +5,7 @@ import { FormControl, InputLabel, MenuItem, Select } from '@mui/material'
 import type { JournalNumberResetInterval } from '@/features/(protected)/accounting/setup/transaction-series/model/transaction-series.types'
 
 type Props = {
+  value: JournalNumberResetInterval | ''
   setResetInterval: (value: JournalNumberResetInterval | '') => void
   disabled: boolean
 }
@@ -33,13 +34,13 @@ const resetIntervals = [
   }
 ]
 
-function TransactionSeriesFilter({ setResetInterval, disabled }: Props) {
+function TransactionSeriesFilter({ value, setResetInterval, disabled }: Props) {
   return (
     <FormControl fullWidth size='small' disabled={disabled}>
       <InputLabel id='reset-interval-label'>Reset Interval</InputLabel>
       <Select
         label='Reset Interval'
-        defaultValue=''
+        value={value}
         id='reset-interval'
         labelId='reset-interval-label'
         onChange={event => setResetInterval(event.target.value as JournalNumberResetInterval | '')}

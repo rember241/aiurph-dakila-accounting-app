@@ -1,5 +1,6 @@
 /* Should be no TenStack Implementation here */
 
+import { setupRequest } from '../../setup-company'
 import { laravelBrowserClient } from '@/lib/axios/auth/laravel-browser-client'
 
 import type {
@@ -54,10 +55,13 @@ function toParams(q: AccountsQuery) {
   return p
 }
 
-export async function fetchAccounts(query: AccountsQuery) {
+export async function fetchAccounts(query: AccountsQuery, companyId: string, signal?: AbortSignal) {
   const p = toParams(query)
 
-  const res = await laravelBrowserClient.get('/api/v1/accounts', { params: Object.fromEntries(p) })
+  const res = await laravelBrowserClient.get('/api/v1/accounts', {
+    ...setupRequest(companyId, signal),
+    params: Object.fromEntries(p)
+  })
 
   const parsed = paginatedAccountsResponseSchema.parse(res.data)
 
@@ -70,35 +74,40 @@ export async function fetchAccounts(query: AccountsQuery) {
 }
 
 export async function fetchAccountsTree(
-  query: Omit<AccountsQuery, 'page' | 'pageSize' | 'sortField' | 'sortDir'> = {}
+  query: Omit<AccountsQuery, 'page' | 'pageSize' | 'sortField' | 'sortDir'>,
+  companyId: string,
+  signal?: AbortSignal
 ) {
   const p = toParams({ ...query, nested: true })
 
-  const res = await laravelBrowserClient.get('/api/v1/accounts', { params: Object.fromEntries(p) })
+  const res = await laravelBrowserClient.get('/api/v1/accounts', {
+    ...setupRequest(companyId, signal),
+    params: Object.fromEntries(p)
+  })
 
   return accountTreeResponseSchema.parse(res.data) satisfies AccountTreeResponse
 }
 
-export async function createAccount(payload: AccountUpsertPayload) {
-  const res = await laravelBrowserClient.post('/api/v1/accounts', payload)
+export async function createAccount(payload: AccountUpsertPayload, companyId: string) {
+  const res = await laravelBrowserClient.post('/api/v1/accounts', payload, setupRequest(companyId))
 
   return res.data
 }
 
-export async function updateAccount(id: string, payload: AccountUpsertPayload) {
-  const res = await laravelBrowserClient.put(`/api/v1/accounts/${id}`, payload)
+export async function updateAccount(id: string, payload: AccountUpsertPayload, companyId: string) {
+  const res = await laravelBrowserClient.put(`/api/v1/accounts/${id}`, payload, setupRequest(companyId))
 
   return res.data
 }
 
-export async function deleteAccount(id: string) {
-  const res = await laravelBrowserClient.delete(`/api/v1/accounts/${id}`)
+export async function deleteAccount(id: string, companyId: string) {
+  const res = await laravelBrowserClient.delete(`/api/v1/accounts/${id}`, setupRequest(companyId))
 
   return res.data
 }
 
-export async function fetchAccountStats() {
-  const res = await laravelBrowserClient.get('/api/v1/accounts/stats')
+export async function fetchAccountStats(companyId: string, signal?: AbortSignal) {
+  const res = await laravelBrowserClient.get('/api/v1/accounts/stats', setupRequest(companyId, signal))
 
   return accountStatsResponseSchema.parse(res.data) satisfies AccountStatsResponse
 }
@@ -109,14 +118,20 @@ export async function fetchAccountStats() {
  * @talismantimpac
  */
 
-export async function fetchAccountTypesByCoreType(coreType: string) {
-  const res = await laravelBrowserClient.get('/api/v1/account-types', { params: { core_type: coreType } })
+export async function fetchAccountTypesByCoreType(coreType: string, companyId: string, signal?: AbortSignal) {
+  const res = await laravelBrowserClient.get('/api/v1/account-types', {
+    ...setupRequest(companyId, signal),
+    params: { core_type: coreType }
+  })
 
   return accountTypesResponseSchema.parse(res.data)
 }
 
-export async function fetchDetailTypesByAccountType(accountTypeId: number) {
-  const res = await laravelBrowserClient.get(`/api/v1/account-types/${accountTypeId}/detail-types`)
+export async function fetchDetailTypesByAccountType(accountTypeId: number, companyId: string, signal?: AbortSignal) {
+  const res = await laravelBrowserClient.get(
+    `/api/v1/account-types/${accountTypeId}/detail-types`,
+    setupRequest(companyId, signal)
+  )
 
   return detailTypesResponseSchema.parse(res.data)
 }

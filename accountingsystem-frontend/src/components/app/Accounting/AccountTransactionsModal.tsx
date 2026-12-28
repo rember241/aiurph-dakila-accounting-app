@@ -14,8 +14,6 @@ import {
 
 import type { Dayjs } from 'dayjs'
 
-import Decimal from 'decimal.js'
-
 import type { GeneralLedgerAccount } from '@/features/(protected)/accounting/books/general-ledger/model/general-ledger.types'
 import TableView from '@views/(protected)/accounting/books/general-ledger/componenets/TableView'
 
@@ -23,7 +21,7 @@ import TAccountsView from '@views/(protected)/accounting/books/general-ledger/co
 import type { IncomeStatementAccount } from '@/features/(protected)/accounting/reports/income-statement/model/income-statement.types'
 import type { BalanceSheetAccount } from '@/features/(protected)/accounting/reports/balance-sheet/model/balance-sheet.types'
 import type { TrialBalanceAccount } from '@/features/(protected)/accounting/reports/trial-balance/model/trial-balance.types'
-import { currencyFormatter } from '@/utils/journal-entries/currencyFormatter'
+import { formatReportMoney, ReportDecimal, reportTotals } from '@/features/(protected)/accounting/reports/report-money'
 
 // Props for this functional component
 interface ModalProps {
@@ -39,24 +37,7 @@ function AccountTransactionsModal({ open, onClose, account, date, startDate, end
   // View mode
   const [viewMode, setViewMode] = useState<'table' | 't-accounts'>('table')
 
-  // Computes the total debits and credits
-  const totals = useMemo(() => {
-    return account?.transactions.reduce(
-      (acc, item) => {
-        acc.debit = acc.debit.plus(item.debit)
-        acc.credit = acc.credit.plus(item.credit)
-
-        return acc
-      },
-      {
-        debit: new Decimal(0),
-        credit: new Decimal(0)
-      }
-    )
-  }, [account])
-
-  const debitTotal = (totals ?? { debit: new Decimal(0), credit: new Decimal(0) }).debit.toNumber()
-  const creditTotal = (totals ?? { debit: new Decimal(0), credit: new Decimal(0) }).credit.toNumber()
+  const totals = useMemo(() => reportTotals(account?.transactions ?? []), [account])
   const openingBalance = account && 'openingBalance' in account ? (account.openingBalance ?? 0) : 0
   const hasTransactions = (account?.transactions.length ?? 0) > 0
   const endingBalance = account && 'balance' in account ? account.balance : openingBalance
@@ -69,20 +50,25 @@ function AccountTransactionsModal({ open, onClose, account, date, startDate, end
         <Stack width='100%' alignItems='center' justifyContent='flex-start'>
           {/* Sub-header Text and View Mode Buttons */}
           <Paper elevation={3} sx={{ width: '100%', mb: 5, p: 5 }}>
-            <Stack direction='row' alignItems='center' justifyContent='space-between'>
+            <Stack
+              direction={{ xs: 'column', md: 'row' }}
+              gap={3}
+              alignItems={{ xs: 'stretch', md: 'center' }}
+              justifyContent='space-between'
+            >
               {/* Sub-header Text */}
               <Stack alignItems='flex-start' justifyContent='center'>
                 <Typography variant='h6'>{`(${account?.code}) ${account?.name}`}</Typography>
                 <Typography variant='subtitle1'>
                   {date
                     ? `As of ${date.format('MMMM DD, YYYY')}`
-                    : startDate?.isSame(endDate)
-                      ? `Transactions from today (${startDate.format('MMMM DD, YYYY')})`
+                    : startDate?.isSame(endDate, 'day')
+                      ? `Transactions on ${startDate.format('MMMM DD, YYYY')}`
                       : `Transactions from ${startDate?.format('MMMM DD, YYYY')} to ${endDate?.format('MMMM DD, YYYY')}`}
                 </Typography>
                 {account && 'openingBalance' in account && (
                   <Typography variant='body2' color='text.secondary'>
-                    {`Opening Balance: ${currencyFormatter.format(openingBalance)} | Period Debits: ${currencyFormatter.format(debitTotal)} | Period Credits: ${currencyFormatter.format(creditTotal)} | Ending Balance: ${currencyFormatter.format(endingBalance)}`}
+                    {`Opening Balance: ${formatReportMoney(openingBalance)} | Period Debits: ${formatReportMoney(totals.debit)} | Period Credits: ${formatReportMoney(totals.credit)} | Ending Balance: ${formatReportMoney(endingBalance)}`}
                   </Typography>
                 )}
               </Stack>
@@ -110,26 +96,26 @@ function AccountTransactionsModal({ open, onClose, account, date, startDate, end
           </Paper>
 
           {/* Table or T-account View */}
-          {!hasTransactions && openingBalance === 0 ? (
+          {!hasTransactions && new ReportDecimal(openingBalance).isZero() ? (
             <Paper elevation={3} sx={{ width: '100%' }}>
-              <Stack sx={{ p: 25 }} alignItems='center'>
+              <Stack sx={{ p: { xs: 4, md: 12 } }} alignItems='center'>
                 <Typography>
                   No transactions have been made with this account within the specified date range
                 </Typography>
               </Stack>
             </Paper>
           ) : (
-            <Paper elevation={3} sx={{ width: '100%', p: 5 }}>
+            <Paper elevation={3} sx={{ width: '100%', p: { xs: 1, md: 5 }, overflowX: 'auto' }}>
               {viewMode === 'table' || !hasTransactions ? (
                 <TableView
-                  totals={totals ?? { debit: new Decimal(0), credit: new Decimal(0) }}
+                  totals={totals}
                   openingBalance={openingBalance}
                   transactionData={account?.transactions ?? []}
                   normalBalance={account?.normalBalance ?? ''}
                 />
               ) : (
                 <TAccountsView
-                  totals={totals ?? { debit: new Decimal(0), credit: new Decimal(0) }}
+                  totals={totals}
                   transactionData={account?.transactions ?? []}
                 />
               )}

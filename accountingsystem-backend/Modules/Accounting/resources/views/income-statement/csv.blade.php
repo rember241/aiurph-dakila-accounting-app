@@ -4,34 +4,31 @@
             <th>Account Name</th>
             <th>Account Type</th>
             @foreach($labels as $dateLabel)
-                <th>{{ $dateLabel }}</th>
+                <th>{{ $dateLabel }}{{ $loop->first && !empty($currencyReview) ? " - $currencyReview" : '' }}</th>
             @endforeach
         </tr>
     </thead>
 
     <tbody>
-    @foreach($revenueAccounts as $account)
+    @foreach(['Revenue' => $revenueAccounts, 'Expense' => $expenseAccounts] as $type => $accounts)
+    @foreach($accounts as $account)
         <tr>
-            <td>{{ $account['name'] }}</td>
-            <td>Revenue</td>
-            <td>{{ $account['balance'] }}</td>
+            <td data-type="s">{{ \Modules\Accounting\Exports\CsvLabel::escape($account['name']) }}</td>
+            <td>{{ $type }}</td>
+            <td data-type="s">{{ $account['balance'] }}</td>
             @if(isset($account['previousBalances']))
                 @foreach($account['previousBalances'] as $previousBalance)
-                    <td>{{ $previousBalance }}</td>
+                    <td data-type="s">{{ $previousBalance }}</td>
                 @endforeach
             @endif
         </tr>
     @endforeach
-    @foreach($expenseAccounts as $account)
-        <tr>
-            <td>{{ $account['name'] }}</td>
-            <td>Expense</td>
-            <td>{{ $account['balance'] }}</td>
-            @if(isset($account['previousBalances']))
-                @foreach($account['previousBalances'] as $previousBalance)
-                    <td>{{ $previousBalance }}</td>
-                @endforeach
-            @endif
+    @endforeach
+    @foreach(['Total revenue' => $totalRevenue, 'Total expenses' => $totalExpense, 'Net profit/loss' => $netTotal] as $title => $values)
+        <tr><td>{{ $title }}</td><td></td>
+            @foreach($values as $value)
+                <td data-type="s">{{ $value }}</td>
+            @endforeach
         </tr>
     @endforeach
     </tbody>

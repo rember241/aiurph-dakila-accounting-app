@@ -2,7 +2,7 @@ import React from 'react'
 
 import { Stack } from '@mui/material'
 
-import CustomKpiCard from '@components/app/CustomKPICard'
+import CustomKpiCard from '@components/app/Accounting/CustomKPICard'
 
 import type { AccountStats } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
 

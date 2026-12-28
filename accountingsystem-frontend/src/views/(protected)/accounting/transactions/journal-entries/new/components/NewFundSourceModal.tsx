@@ -1,20 +1,9 @@
 import { Controller, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 
-import {
-  Box,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
-  FormControlLabel,
-  FormHelperText,
-  Stack,
-  Switch,
-  TextField
-} from '@mui/material'
+import { Box, DialogContentText, FormControlLabel, FormHelperText, Stack, Switch, TextField } from '@mui/material'
+
+import { QuickSetupDialog } from './QuickSetupDialog'
 
 import type {
   FundSourceFormValues,
@@ -27,7 +16,7 @@ import { CreateFundSourceSchema } from '@/features/(protected)/accounting/setup/
 interface ModalProps {
   open: boolean
   onClose: () => void
-  onSubmit: (newFundSource: FundSourceSubmitValues) => void
+  onSubmit: (newFundSource: FundSourceSubmitValues) => void | Promise<void>
   isSubmitting: boolean
 }
 
@@ -44,75 +33,65 @@ function NewFundSourceModal({ open, onClose, onSubmit, isSubmitting }: ModalProp
     control,
     register,
     handleSubmit,
-    formState: { errors, isDirty }
+    formState: { errors, isDirty, isSubmitting: validating }
   } = useForm<FundSourceFormValues>({
     resolver: zodResolver(CreateFundSourceSchema),
     defaultValues: defaultValues
   })
 
   return (
-    <Dialog fullWidth maxWidth='sm' open={open} onClose={onClose}>
-      <DialogTitle>Add New Fund Source</DialogTitle>
-
-      {/* Fields */}
-      <DialogContent>
-        <Stack gap={5} onSubmit={event => event.preventDefault()} component={'form'} alignItems='stretch' justifyContent='flex-start'>
-          {/* Fund Source Name */}
-          <Stack gap={2}>
-            <DialogContentText>Fund Source Name</DialogContentText>
-            <TextField
-              placeholder='Enter a fund source name'
-              error={!!errors.name}
-              disabled={isSubmitting}
-              {...register('name')}
-              helperText={errors.name?.message}
-            />
-          </Stack>
-
-          {/* Status */}
-          <Controller
-            name='status'
-            control={control}
-            render={({ field }) => (
-              <Box>
-                <FormControlLabel
-                  disabled={isSubmitting}
-                  label={`${field.value === 'active' ? 'Active' : 'Inactive'} Fund Source`}
-                  control={
-                    <Switch
-                      size='medium'
-                      id='fund-source-status'
-                      checked={field.value === 'active'}
-                      onChange={(_, checked) => field.onChange(checked ? 'active' : 'inactive')}
-                    />
-                  }
-                />
-                <FormHelperText>Inactive fund sources cannot be used when creating journal entries</FormHelperText>
-              </Box>
-            )}
+    <QuickSetupDialog
+      title='Add New Fund Source'
+      open={open}
+      dirty={isDirty}
+      submitting={isSubmitting || validating}
+      reset={reset}
+      close={onClose}
+      submit={handleSubmit(data => onSubmit(data as FundSourceSubmitValues))}
+    >
+      <Stack
+        gap={5}
+        onSubmit={event => event.preventDefault()}
+        component={'form'}
+        alignItems='stretch'
+        justifyContent='flex-start'
+      >
+        {/* Fund Source Name */}
+        <Stack gap={2}>
+          <DialogContentText>Fund Source Name</DialogContentText>
+          <TextField
+            placeholder='Enter a fund source name'
+            error={!!errors.name}
+            disabled={isSubmitting || validating}
+            {...register('name')}
+            helperText={errors.name?.message}
           />
         </Stack>
-      </DialogContent>
 
-      {/* Buttons */}
-      <DialogActions>
-        {/* Close Button */}
-        <Button
-          color={isDirty ? 'error' : 'secondary'}
-          onClick={() => {
-            onClose()
-            reset()
-          }}
-        >
-          {isDirty ? 'Discard' : 'Close'}
-        </Button>
-
-        {/* Add Button */}
-        <Button variant='contained' onClick={() => handleSubmit(data => onSubmit(data as FundSourceSubmitValues))()}>
-          Add
-        </Button>
-      </DialogActions>
-    </Dialog>
+        {/* Status */}
+        <Controller
+          name='status'
+          control={control}
+          render={({ field }) => (
+            <Box>
+              <FormControlLabel
+                disabled={isSubmitting || validating}
+                label={`${field.value === 'active' ? 'Active' : 'Inactive'} Fund Source`}
+                control={
+                  <Switch
+                    size='medium'
+                    id='fund-source-status'
+                    checked={field.value === 'active'}
+                    onChange={(_, checked) => field.onChange(checked ? 'active' : 'inactive')}
+                  />
+                }
+              />
+              <FormHelperText>Inactive fund sources cannot be used when creating journal entries</FormHelperText>
+            </Box>
+          )}
+        />
+      </Stack>
+    </QuickSetupDialog>
   )
 }
 

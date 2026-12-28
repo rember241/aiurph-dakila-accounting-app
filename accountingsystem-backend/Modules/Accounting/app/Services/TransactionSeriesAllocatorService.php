@@ -4,80 +4,49 @@ namespace Modules\Accounting\Services;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use LogicException;
+use Modules\Accounting\Enums\TransactionSeriesDocumentType;
+use Modules\Accounting\Models\JournalEntries\JournalEntry;
 use Modules\Accounting\Models\JournalEntries\JournalNumber;
 
-/**
- * Allocates company-scoped transaction series numbers safely under row locks.
- *
- * Reset-interval handling is centralized here so future reset logic can be added
- * without changing document modules.
- */
 final class TransactionSeriesAllocatorService
 {
-    /**
-     * Allocates the next number from a transaction series under a row lock.
-     *
-     * Any document workflow that needs an official number should call this
-     * inside its own transaction so the document and counter advance together.
-     *
-     * @return array{series_id:string,prefix:string,sequence_number:int,formatted_number:string}
-     */
-    public function allocate(JournalNumber|string $transactionSeries): array
+    public function __construct(private readonly CurrentTenantContext $context) {}
+
+    /** The document and its number must commit in the same transaction. Reset intervals remain metadata. */
+    public function allocate(JournalNumber|string $transactionSeries, string $field = 'journalNumberId'): array
     {
-        $seriesId = $transactionSeries instanceof JournalNumber
-            ? (string) $transactionSeries->getKey()
-            : trim((string) $transactionSeries);
-
-        /** @var JournalNumber|null $lockedSeries */
-        $lockedSeries = JournalNumber::query()
-            ->whereKey($seriesId)
-            ->lockForUpdate()
-            ->first();
-
-        if (!$lockedSeries instanceof JournalNumber) {
-            throw ValidationException::withMessages([
-                'transaction_series_id' => 'Select a valid transaction series.',
-            ]);
+        if (! DB::transactionLevel()) {
+            throw new LogicException('Series allocation requires a document transaction.');
         }
-
-        if ((string) $lockedSeries->status !== 'active') {
-            throw ValidationException::withMessages([
-                'transaction_series_id' => 'The selected transaction series is inactive.',
-            ]);
+        $company = $this->context->companyId();
+        $type = TransactionSeriesDocumentType::JOURNAL_ENTRY->value;
+        $series = JournalNumber::query()->where('company_id', $company)->where('document_type', $type)
+            ->where('status', 'active')->lockForUpdate()
+            ->find($transactionSeries instanceof JournalNumber ? $transactionSeries->getKey() : $transactionSeries);
+        if (! $series) {
+            throw ValidationException::withMessages([$field => 'Select an active transaction series for this company and document type.']);
         }
-
-        $this->applyResetPolicyIfNeeded($lockedSeries);
-
-        $sequenceNumber = max(1, (int) $lockedSeries->starting_number);
-        $formattedNumber = $this->formatNumber((string) $lockedSeries->prefix, $sequenceNumber);
-
-        $lockedSeries->forceFill([
-            'starting_number' => $sequenceNumber + 1,
-            'is_used' => true,
-        ])->save();
+        $number = (int) $series->starting_number;
+        if ($number < 1 || $number >= 2147483647 || blank($series->prefix)) {
+            throw ValidationException::withMessages([$field => 'The transaction series has no valid next number.']);
+        }
+        $prefix = strtoupper(trim($series->prefix));
+        if (JournalNumber::withTrashed()->where('company_id', $company)->where('document_type', $type)
+            ->whereKeyNot($series->id)->whereRaw('UPPER(TRIM(prefix)) = UPPER(?)', [$prefix])->exists()) {
+            throw ValidationException::withMessages([$field => 'Multiple series have this prefix. Reconcile them before posting.']);
+        }
+        if (JournalEntry::query()->forCompany($company)
+            ->whereRaw('UPPER(TRIM(prefix)) = UPPER(?)', [$prefix])->where('entry_number', $number)->exists()) {
+            throw ValidationException::withMessages([$field => 'This journal number already exists. Reconcile the series before posting.']);
+        }
+        $series->forceFill(['starting_number' => $number + 1, 'is_used' => true])->save();
 
         return [
-            'series_id' => (string) $lockedSeries->getKey(),
-            'prefix' => (string) $lockedSeries->prefix,
-            'sequence_number' => $sequenceNumber,
-            'formatted_number' => $formattedNumber,
+            'series_id' => $series->id,
+            'prefix' => $prefix,
+            'sequence_number' => $number,
+            'formatted_number' => sprintf('%s-%04d', $prefix, $number),
         ];
-    }
-
-    public function allocateInOwnTransaction(JournalNumber|string $transactionSeries): array
-    {
-        return DB::transaction(fn (): array => $this->allocate($transactionSeries));
-    }
-
-    private function formatNumber(string $prefix, int $sequenceNumber): string
-    {
-        return sprintf('%s-%s', strtoupper(trim($prefix)), str_pad((string) $sequenceNumber, 4, '0', STR_PAD_LEFT));
-    }
-
-    private function applyResetPolicyIfNeeded(JournalNumber $transactionSeries): void
-    {
-        // Reset intervals are modeled on the series, but the current schema does
-        // not yet persist last-reset markers. Centralizing the hook here keeps
-        // later reset support additive instead of invasive.
     }
 }

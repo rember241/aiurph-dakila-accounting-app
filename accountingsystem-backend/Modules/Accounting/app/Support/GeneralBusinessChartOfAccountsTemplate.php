@@ -50,7 +50,7 @@ final class GeneralBusinessChartOfAccountsTemplate
             ['code' => '1750', 'name' => 'Plants and Machineries', 'type' => 'asset', 'parent_code' => '1700', 'is_posting' => true, 'account_type' => 'Fixed Assets', 'detail_type' => 'Plants and Machineries'],
             ['code' => '1760', 'name' => 'Buildings', 'type' => 'asset', 'parent_code' => '1700', 'is_posting' => true, 'account_type' => 'Fixed Assets', 'detail_type' => 'Buildings'],
             ['code' => '1770', 'name' => 'Software', 'type' => 'asset', 'parent_code' => '1700', 'is_posting' => true, 'account_type' => 'Fixed Assets', 'detail_type' => 'Software'],
-            ['code' => '1780', 'name' => 'Accumulated Depreciation', 'type' => 'asset', 'parent_code' => '1700', 'is_posting' => true, 'account_type' => 'Fixed Assets', 'detail_type' => 'Accumulated Depreciation'],
+            ['code' => '1780', 'name' => 'Accumulated Depreciation', 'type' => 'asset', 'parent_code' => '1700', 'is_posting' => true, 'account_type' => 'Fixed Assets', 'detail_type' => 'Accumulated Depreciation', 'is_contra' => true],
             ['code' => '1790', 'name' => 'CWIP Account', 'type' => 'asset', 'parent_code' => '1700', 'is_posting' => true, 'account_type' => 'Fixed Assets', 'detail_type' => 'CWIP Account'],
             ['code' => '1800', 'name' => 'Investments', 'type' => 'asset', 'parent_code' => '1000', 'is_posting' => false, 'account_type' => 'Investments', 'detail_type' => 'Investments'],
             ['code' => '1900', 'name' => 'Temporary Accounts', 'type' => 'asset', 'parent_code' => '1000', 'is_posting' => false, 'account_type' => 'Temporary Accounts'],

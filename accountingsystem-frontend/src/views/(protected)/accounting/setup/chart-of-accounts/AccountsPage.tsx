@@ -11,9 +11,11 @@ import type { GridPaginationModel, GridSortModel } from '@mui/x-data-grid'
 
 import { Bounce, ToastContainer, toast } from 'react-toastify'
 
+import { useSetupReadCompanyId } from '@/features/(protected)/accounting/setup/setup-company'
+
 import CustomPageHeader from '@components/app/CustomPageHeader'
 import CustomTable from '@components/app/CustomTable'
-import CustomDrawer from '@components/app/CustomDrawer'
+import CustomDrawer from '@components/app/Accounting/CustomDrawer'
 import AccountsForm from '@views/(protected)/accounting/setup/chart-of-accounts/components/AccountsForm'
 import AccountsTableActions from '@views/(protected)/accounting/setup/chart-of-accounts/components/AccountsTableActions'
 import AccountsTree from '@views/(protected)/accounting/setup/chart-of-accounts/components/AccountsTree'
@@ -58,6 +60,14 @@ function flattenTree(nodes: AccountTreeNode[], level = 0): FlattenedTreeNode[] {
 }
 
 export function AccountsPage() {
+  const companyId = useSetupReadCompanyId([APP_ABILITIES.accountingRead])
+
+  if (!companyId) return <Alert severity='info'>The chart of accounts requires access to the active company.</Alert>
+
+  return <CompanyAccountsPage key={companyId} />
+}
+
+function CompanyAccountsPage() {
   const { create, update, remove, stats } = useAccountsController()
   const access = useCurrentTenantAccess()
   const canCreateAccounts = access.can(APP_ABILITIES.accountingCreate)
@@ -98,7 +108,7 @@ export function AccountsPage() {
 
   // remove Callback
   const handleConfirmRemove = useCallback(async () => {
-    if (!removing?.id) return
+    if (!canDeleteAccounts || !removing?.id || remove.isPending) return
 
     try {
       await toast.promise(remove.mutateAsync(removing.id), {
@@ -115,7 +125,7 @@ export function AccountsPage() {
     } catch {
       // keep modal open so user can retry
     }
-  }, [removing?.id, remove, closeRemoveModal])
+  }, [canDeleteAccounts, removing?.id, remove, closeRemoveModal])
 
   // Drawer state
   const [drawerMode, setDrawerMode] = useState<'create' | 'update'>('create')
@@ -174,16 +184,19 @@ export function AccountsPage() {
   const [sortModel, setSortModel] = useState<GridSortModel>([{ field: 'name', sort: 'asc' }])
   const primarySort = sortModel[0]
 
-  const accounts = useAccountsQuery({
-    q: qDebounced.toLowerCase(),
-    ...accountFilterQuery,
-    status,
-    is_posting: posting,
-    page: paginationModel.page,
-    pageSize: paginationModel.pageSize,
-    sortField: primarySort?.field,
-    sortDir: (primarySort?.sort as any) ?? 'asc'
-  })
+  const accounts = useAccountsQuery(
+    {
+      q: qDebounced.toLowerCase(),
+      ...accountFilterQuery,
+      status,
+      is_posting: posting,
+      page: paginationModel.page,
+      pageSize: paginationModel.pageSize,
+      sortField: primarySort?.field,
+      sortDir: primarySort?.sort ?? 'asc'
+    },
+    viewMode === 'table'
+  )
 
   const accountsTree = useAccountsTreeQuery(
     {
@@ -195,24 +208,8 @@ export function AccountsPage() {
     { enabled: viewMode === 'tree' }
   )
 
-  const allAccountsTree = useAccountsTreeQuery({}, { enabled: open })
-
-  const contraOptionsQuery = useAccountsQuery({
-    page: 0,
-    pageSize: 100,
-    sortField: 'name',
-    sortDir: 'asc'
-  })
-
-  const contraOptions = useMemo(
-    () =>
-      (contraOptionsQuery.data?.data ?? []).map((account: AccountColumn) => ({
-        id: account.id,
-        code: account.code,
-        name: account.name
-      })),
-    [contraOptionsQuery.data]
-  )
+  const drawerOpen = open && (drawerMode === 'create' ? canCreateAccounts : canEditAccounts)
+  const allAccountsTree = useAccountsTreeQuery({}, { enabled: drawerOpen })
 
   const parentOptions = useMemo(
     () =>
@@ -237,6 +234,7 @@ export function AccountsPage() {
   const defaultValues = useMemo(() => toDefaultValues(editing ?? undefined), [editing])
 
   const isSubmitting = create.isPending || update.isPending
+  const current = viewMode === 'table' ? accounts : accountsTree
 
   return (
     <>
@@ -250,7 +248,7 @@ export function AccountsPage() {
       />
 
       <CustomDialog
-        open={removeModalOpen}
+        open={canDeleteAccounts && removeModalOpen}
         onClose={closeRemoveModal}
         title='Delete Account'
         description={DeleteModalDescription(removing)}
@@ -287,7 +285,6 @@ export function AccountsPage() {
             </Button>
           </>
         }
-        disableEscapeKeyDown={true}
         closeAfterTransition
         children={<AccountDetails account={viewing} />}
       />
@@ -311,14 +308,19 @@ export function AccountsPage() {
         title={drawerMode === 'create' ? 'Create New Account' : 'Edit Account'}
         subtitle={drawerMode === 'create' ? 'Add a new account to your chart' : 'Change the details of this account'}
         onClose={closeDrawer}
-        open={open}
+        open={drawerOpen}
+        showCloseButton={!isSubmitting}
         width={450}
       >
         <AccountsForm
           actionType={drawerMode}
-          onSubmit={async values => {
+          onSubmit={async (values, expectedCode) => {
+            if (!drawerOpen || isSubmitting) return
+
             if (drawerMode === 'create') {
-              await toast.promise(create.mutateAsync(toPayload(values)), {
+              const payload = { ...toPayload(values), expected_code: expectedCode }
+
+              await toast.promise(create.mutateAsync(payload), {
                 pending: 'Saving account…',
                 success: 'Account created',
                 error: {
@@ -344,9 +346,9 @@ export function AccountsPage() {
           onDiscard={closeDrawer}
           isSubmitting={isSubmitting}
           defaultValues={defaultValues}
-          contraOptions={contraOptions}
+          contraOptions={parentOptions}
           parentOptions={parentOptions}
-          isOpen={open}
+          isOpen={drawerOpen}
         />
       </CustomDrawer>
 
@@ -371,11 +373,16 @@ export function AccountsPage() {
           <Tab icon={<i className={'bx-data'} />} iconPosition='start' label='Table View' value='table' />
           <Tab icon={<i className={'bx-layer'} />} iconPosition='start' label='Tree View' value='tree' />
         </Tabs>
-        {viewMode === 'table' ? (
+        {current.isError ? (
+          <Alert severity='error' action={<Button onClick={() => void current.refetch()}>Retry</Button>}>
+            Unable to load accounts.
+          </Alert>
+        ) : viewMode === 'table' ? (
           <CustomTable<AccountColumn>
-            rows={accounts.data?.data ?? []}
+            aria-label='Chart of accounts'
+            rows={accounts.isPlaceholderData || q !== qDebounced ? [] : (accounts.data?.data ?? [])}
             columns={columns}
-            loading={accounts.isFetching}
+            loading={accounts.isFetching || q !== qDebounced}
             getRowId={r => r.id}
             showToolbar={false}
             paginationMode='server'
@@ -385,8 +392,6 @@ export function AccountsPage() {
             onPaginationModelChange={setPaginationModel}
             sortModel={sortModel}
             onSortModelChange={setSortModel}
-            checkBoxSelection={canDeleteAccounts}
-            isRowSelectable={params => params.row.status === 'active'}
           />
         ) : (
           <AccountsTree

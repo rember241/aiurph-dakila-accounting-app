@@ -8,6 +8,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Modules\Accounting\Models\ChartOfAccounts\Account;
+use Modules\Accounting\Models\JournalEntries\JournalNumber;
+use Modules\Accounting\Models\FundSources\FundSource;
 use Modules\Accounting\Models\PeriodManagement\AccountingPeriod;
 use Modules\Accounting\Models\PeriodManagement\FiscalYear;
 use Modules\Users\Models\Tenant;
@@ -103,8 +105,17 @@ class AccountingTenantAuditLoggingApiTest extends TestCase
             'lock_inventory' => false,
         ]);
 
+        $series = JournalNumber::create([
+            'company_id' => $tenant->id, 'prefix' => 'JE', 'name' => 'Journal',
+            'status' => 'active', 'reset_interval' => 'yearly',
+        ]);
+        $fund = FundSource::create([
+            'company_id' => $tenant->id, 'name' => 'Operating Cash', 'status' => 'active',
+        ]);
+
         $response = $this->withHeaders($headers)->postJson('/api/v1/journal-entries', [
-            'entryNumber' => 'JE-AUDIT-1',
+            'journalNumberId' => $series->id,
+            'fundSourceId' => $fund->id,
             'date' => '2040-01-15',
             'type' => 'general',
             'referenceNumber' => 'REF-AUDIT-1',
@@ -127,11 +138,12 @@ class AccountingTenantAuditLoggingApiTest extends TestCase
         ]);
 
         $response->assertCreated()
-            ->assertJsonPath('message', 'Journal Entry #JE-AUDIT-1 created');
+            ->assertJsonPath('message', 'Journal Entry #JE-1 created');
 
         $this->assertDatabaseHas('journal_entries', [
             'company_id' => $tenant->id,
-            'entry_number' => 'JE-AUDIT-1',
+            'prefix' => 'JE',
+            'entry_number' => 1,
         ]);
 
         $audit = AuditLog::query()
@@ -139,7 +151,7 @@ class AccountingTenantAuditLoggingApiTest extends TestCase
             ->where('tenant_id', $tenant->id)
             ->firstOrFail();
 
-        $this->assertSame('JE-AUDIT-1', $audit->after['entry_number'] ?? null);
+        $this->assertSame(1, $audit->after['entry_number'] ?? null);
         $this->assertSame(2, $audit->after['journal_item_count'] ?? null);
     }
 
@@ -176,6 +188,10 @@ class AccountingTenantAuditLoggingApiTest extends TestCase
             'is_current' => false,
         ]);
 
+        $targetFiscalYear->periods()->create([
+            'period_number' => 1, 'name' => 'Jan 2051', 'start_date' => '2051-01-01',
+            'end_date' => '2051-01-31', 'status' => 'open',
+        ]);
         $setCurrentResponse = $this->withHeaders($headers)
             ->postJson("/api/v1/accounting/period-management/fiscal-years/{$targetFiscalYear->id}/set-current");
         $setCurrentResponse->assertOk();

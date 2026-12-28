@@ -5,6 +5,7 @@ namespace Modules\Accounting\Services\PeriodManagement\Queries;
 use Illuminate\Support\Collection;
 use Modules\Accounting\Models\PeriodManagement\AccountingPeriod;
 use Modules\Accounting\Services\CurrentTenantContext;
+use Modules\Accounting\Services\PeriodManagement\CalendarBounds;
 
 final class GetAllAccountingPeriodsQuery
 {
@@ -27,6 +28,6 @@ final class GetAllAccountingPeriodsQuery
             $query->where('status', $filters['status']);
         }
 
-        return $query->get();
+        return $query->get()->each(CalendarBounds::assertReadable(...));
     }
 }

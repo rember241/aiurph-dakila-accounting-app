@@ -44,9 +44,9 @@ final class FiscalYearController
         ]);
     }
 
-    public function setCurrent(string $id, SetCurrentFiscalYearHandler $handler): JsonResponse
+    public function setCurrent(string $id, Request $request, SetCurrentFiscalYearHandler $handler): JsonResponse
     {
-        $data = SetCurrentFiscalYearData::fromArray([], $id);
+        $data = SetCurrentFiscalYearData::fromArray($request->validate(['reason' => ['nullable', 'string', 'max:500']]), $id);
 
         $current = $handler->handle($data);
 

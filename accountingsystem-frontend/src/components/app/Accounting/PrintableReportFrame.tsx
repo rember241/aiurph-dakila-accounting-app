@@ -1,6 +1,6 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 
 import Box from '@mui/material/Box'
 import GlobalStyles from '@mui/material/GlobalStyles'
@@ -8,6 +8,8 @@ import GlobalStyles from '@mui/material/GlobalStyles'
 import DocumentPrintFooter from '@components/app/Accounting/DocumentPrintFooter'
 import DocumentPrintHeader from '@components/app/Accounting/DocumentPrintHeader'
 import type { CompanySettingsRecord } from '@/features/(protected)/settings/model/settings.schema'
+
+const subscribe = () => () => {}
 
 type PrintableReportFrameProps = {
   company: CompanySettingsRecord | null | undefined
@@ -24,8 +26,22 @@ export default function PrintableReportFrame({
   subtitle,
   children
 }: PrintableReportFrameProps) {
+  // A tall screen grid can overestimate the printed page count. Use the
+  // browser's actual pagination where page margin boxes are supported.
+  const nativeNumbers = useSyncExternalStore(subscribe, () => 'CSSMarginRule' in window, () => false)
+
   return (
     <>
+      {nativeNumbers && company?.document_show_page_numbers !== false && (
+        <style media='print'>{`
+          @page { @bottom-right {
+            content: "Page " counter(page) " of " counter(pages);
+            font: 9.5px Arial, sans-serif;
+            color: #475569;
+          } }
+          .printable-report-frame .document-print-page-numbers { display: none !important; }
+        `}</style>
+      )}
       <GlobalStyles
         styles={{
           '@page': {
@@ -33,6 +49,11 @@ export default function PrintableReportFrame({
             margin: '12mm 14mm 18mm'
           },
           '@media print': {
+            'html, body': { display: 'block !important', minHeight: '0 !important', height: 'auto !important' },
+            'body *:has(.printable-report-frame)': { display: 'contents !important' },
+            'body :not(:has(.printable-report-frame), .printable-report-frame, .printable-report-frame *)': {
+              display: 'none !important'
+            },
             '.printable-report-frame, .printable-report-frame *': {
               printColorAdjust: 'exact !important',
               WebkitPrintColorAdjust: 'exact !important',
@@ -53,10 +74,9 @@ export default function PrintableReportFrame({
               visibility: 'hidden'
             },
             '.printable-report-frame': {
-              position: 'absolute',
-              inset: 0,
+              position: 'relative',
               width: '100%',
-              minHeight: '100%',
+              minHeight: 0,
               padding: '0 0 12mm',
               background: '#fff !important',
               backgroundColor: '#fff !important',
@@ -162,7 +182,7 @@ export default function PrintableReportFrame({
           subtitle={subtitle}
         />
         {children}
-        <DocumentPrintFooter company={company} />
+        {company && <DocumentPrintFooter company={company} />}
       </Box>
     </>
   )

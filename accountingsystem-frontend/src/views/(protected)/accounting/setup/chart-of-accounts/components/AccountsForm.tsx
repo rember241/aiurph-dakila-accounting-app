@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react'
 
-import { Box, FormControl, FormHelperText, InputLabel, Select, Stack } from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import { Alert, Box, FormControl, FormHelperText, InputLabel, Select, Stack } from '@mui/material'
 import Typography from '@mui/material/Typography'
 
 import MenuItem from '@mui/material/MenuItem'
@@ -15,7 +16,10 @@ import Switch from '@mui/material/Switch'
 
 import FormControlLabel from '@mui/material/FormControlLabel'
 
+import { setupRequest, useSetupCompanyId } from '@/features/(protected)/accounting/setup/setup-company'
+import { extractLaravelErrorMessage, laravelBrowserClient } from '@/lib/axios/auth/laravel-browser-client'
 import CustomTextField from '@core/components/mui/TextField'
+import DrawerActions from '@components/app/DrawerActions'
 
 import {
   type AccountCreateFormValues,
@@ -29,7 +33,7 @@ import {
 
 type AccountsFormProps = {
   actionType: 'create' | 'update'
-  onSubmit: (values: AccountCreateSubmitValues) => void | Promise<void>
+  onSubmit: (values: AccountCreateSubmitValues, expectedCode?: string) => void | Promise<void>
   onDiscard: () => void
   isSubmitting?: boolean
   defaultValues?: Partial<AccountCreateFormValues>
@@ -85,8 +89,33 @@ function AccountsForm({
   const coreType = useWatch({ control, name: 'type' })
   const accountTypeId = useWatch({ control, name: 'account_type_id' })
 
-  const accountTypesQuery = useAccountTypesByCoreTypeQuery(coreType || undefined)
-  const detailTypesQuery = useDetailTypesByAccountTypeQuery(accountTypeId ? Number(accountTypeId) : undefined)
+  const detailTypeId = useWatch({ control, name: 'detail_type_id' })
+  const tenantId = useSetupCompanyId()
+  const isCreating = actionType === 'create'
+  const previewReady = isCreating && isOpen && !!tenantId && Number(accountTypeId) > 0 && Number(detailTypeId) > 0
+
+  const preview = useQuery({
+    queryKey: ['accounts', tenantId, 'code-preview', coreType, accountTypeId, detailTypeId],
+    enabled: previewReady,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await laravelBrowserClient.get<{ data: { code: string; skipped_codes: string[] } }>(
+        '/api/v1/accounts/code-preview',
+        {
+          ...setupRequest(tenantId, signal),
+          params: { type: coreType, account_type_id: accountTypeId, detail_type_id: detailTypeId }
+        }
+      )
+
+      return response.data.data
+    }
+  })
+
+  const needsPreview = isCreating && (!previewReady || !preview.isSuccess || preview.isFetching)
+  const skipped = preview.data?.skipped_codes ?? []
+
+  const accountTypesQuery = useAccountTypesByCoreTypeQuery(isOpen ? coreType : undefined)
+  const detailTypesQuery = useDetailTypesByAccountTypeQuery(isOpen && accountTypeId ? Number(accountTypeId) : undefined)
 
   // Form Reset
   useEffect(() => {
@@ -106,12 +135,17 @@ function AccountsForm({
     }
   }, [isOpen, reset])
 
-  // Set Detail type dropdown to null if account type changes
+  const submit: SubmitHandler<AccountCreateFormValues> = async values => {
+    if (needsPreview || isSubmitting) return
 
-  const submit: SubmitHandler<AccountCreateFormValues> = values => {
     const payload: AccountCreateSubmitValues = accountCreateSchema.parse(values)
 
-    onSubmit(payload)
+    try {
+      await onSubmit(payload, isCreating ? preview.data?.code : undefined)
+    } catch {
+      // The parent reports validation errors. Refresh the proposal if a concurrent create took this code.
+      if (isCreating) await preview.refetch()
+    }
   }
 
   return (
@@ -158,7 +192,6 @@ function AccountsForm({
               }}
               inputProps={{ name: field.name, id: 'type-select-input' }}
             >
-              <MenuItem value='none'>None</MenuItem>
               <MenuItem value='asset'>Asset</MenuItem>
               <MenuItem value='liability'>Liability</MenuItem>
               <MenuItem value='equity'>Equity</MenuItem>
@@ -183,15 +216,17 @@ function AccountsForm({
             </InputLabel>
             <Select
               {...field}
-              disabled={!coreType}
+              disabled={isSubmitting || !coreType}
               id='account-type'
               labelId='account-type-label'
               label='Account Type'
               error={!!errors.account_type_id}
-              onChange={e => field.onChange(e.target.value)}
+              onChange={event => {
+                field.onChange(event.target.value)
+                setValue('detail_type_id', '')
+              }}
               inputProps={{ name: field.name, id: 'account-type-select-input' }}
             >
-              <MenuItem value='none'>None</MenuItem>
               {(accountTypesQuery.data?.data ?? []).map(x => (
                 <MenuItem key={x.id} value={x.id}>
                   {x.name}
@@ -222,10 +257,9 @@ function AccountsForm({
               error={!!errors.detail_type_id}
               value={field.value}
               onChange={e => field.onChange(e.target.value)}
-              disabled={!accountTypeId}
+              disabled={isSubmitting || !accountTypeId}
               inputProps={{ name: field.name, id: 'detail-type-select-input' }}
             >
-              <MenuItem value='none'>None</MenuItem>
               {(detailTypesQuery.data?.data ?? []).map(x => (
                 <MenuItem key={x.id} value={x.id}>
                   {x.name}
@@ -238,6 +272,35 @@ function AccountsForm({
           </FormControl>
         )}
       />
+
+      {previewReady && (
+        <Box aria-live='polite'>
+          {preview.isFetching ? (
+            <Typography variant='body2'>Checking available account codes…</Typography>
+          ) : preview.isError ? (
+            <Alert
+              severity='error'
+              action={
+                <Button color='inherit' onClick={() => void preview.refetch()}>
+                  Retry
+                </Button>
+              }
+            >
+              {extractLaravelErrorMessage(preview.error, 'Could not check available account codes.')}
+            </Alert>
+          ) : preview.data ? (
+            <Alert severity={skipped.length ? 'warning' : 'info'}>
+              Proposed account code <strong>{preview.data.code}</strong>
+              {skipped.length > 0 && (
+                <Typography variant='body2'>
+                  Already in use in this company — {skipped.slice(0, 5).join(', ')}
+                  {skipped.length > 5 && ' and ' + (skipped.length - 5) + ' more'}.
+                </Typography>
+              )}
+            </Alert>
+          ) : null}
+        </Box>
+      )}
 
       <Controller
         name={'parent_id'}
@@ -364,12 +427,13 @@ function AccountsForm({
           )}
         />
       )}
-      <Stack direction='row' spacing={2} justifyContent='flex-start'>
-        <Button type='submit' variant='contained' disabled={isSubmitting}>
+      <DrawerActions>
+        <Button type='submit' variant='contained' disabled={isSubmitting || needsPreview}>
           {actionType === 'create' ? 'Create' : 'Save'}
         </Button>
         <Button
           type={'reset'}
+          disabled={isSubmitting}
           color={isDirty ? 'error' : 'secondary'}
           variant='tonal'
           onClick={() => {
@@ -379,7 +443,7 @@ function AccountsForm({
         >
           {isDirty ? 'Discard' : 'Cancel'}
         </Button>
-      </Stack>
+      </DrawerActions>
     </Stack>
   )
 }

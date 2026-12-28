@@ -69,9 +69,6 @@ export function DashboardQuickActions({ canAny }: { canAny: (abilities: readonly
         <Typography id='overview-quick-actions-title' component='h2' variant='h5'>
           Quick actions
         </Typography>
-        <Typography variant='body2' color='text.secondary'>
-          Shortcuts for everyday bookkeeping and financial reviews.
-        </Typography>
       </Box>
       {visibleActions.map(({ label, href, icon }) => (
         <Card

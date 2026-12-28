@@ -4,6 +4,7 @@ namespace Modules\Accounting\Services\PeriodManagement\Queries;
 
 use Modules\Accounting\Models\PeriodManagement\FiscalYear;
 use Modules\Accounting\Services\CurrentTenantContext;
+use Modules\Accounting\Services\PeriodManagement\CalendarBounds;
 
 final class GetCurrentFiscalYear
 {
@@ -15,9 +16,14 @@ final class GetCurrentFiscalYear
 
     public function run(): ?FiscalYear
     {
-        return FiscalYear::query()
+        $year = FiscalYear::query()
             ->forTenant($this->currentTenantContext->id())
             ->where('is_current', true)
             ->first();
+        if ($year) {
+            CalendarBounds::assertReadable($year);
+        }
+
+        return $year;
     }
 }

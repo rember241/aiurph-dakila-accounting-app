@@ -14,6 +14,8 @@ import type {
 } from '@/features/(protected)/accounting/setup/taxes/model/taxes.types'
 import { CreateTaxSchema } from '@/features/(protected)/accounting/setup/taxes/model/taxes.schema'
 import { numberInputFormatter } from '@/utils/numberInputFormatter'
+import DrawerActions from '@components/app/DrawerActions'
+import { JournalInputVatChoice } from './JournalInputVatChoice'
 
 // Props passed into the TaxForm component
 interface TaxFormProps {
@@ -28,6 +30,7 @@ interface TaxFormProps {
 const defaultValues: TaxFormValues = {
   name: '',
   rate: '',
+  journalInputVat: false,
   status: 'active'
 }
 
@@ -47,12 +50,21 @@ function TaxForm({ onEdit, onCreate, taxToEdit, handleClose, isSubmitting }: Tax
   // Populate the fields with the data of the tax to edit if taxToEdit !== null
   useEffect(() => {
     if (taxToEdit) {
-      reset(taxToEdit)
+      reset({ ...taxToEdit, journalInputVat: taxToEdit.journalInputVat === true })
     } else reset(defaultValues)
   }, [taxToEdit, reset])
 
   return (
-    <Stack onSubmit={event => event.preventDefault()} component={'form'} alignItems='stretch' justifyContent='space-between' sx={{ height: '100%', p: 5 }}>
+    <Stack
+      component='form'
+      justifyContent='space-between'
+      sx={{ minHeight: '100%', p: 5, gap: 4 }}
+      onSubmit={handleSubmit(data => {
+        if (!isDirty || isSubmitting) return
+        if (taxToEdit) onEdit(data as TaxSubmitValues)
+        else onCreate(data as TaxSubmitValues)
+      })}
+    >
       {/* Fields */}
       <Stack spacing={5}>
         <Typography variant='h5'>Tax Details</Typography>
@@ -84,6 +96,8 @@ function TaxForm({ onEdit, onCreate, taxToEdit, handleClose, isSubmitting }: Tax
           }}
         />
 
+        <JournalInputVatChoice control={control} disabled={isSubmitting} used={taxToEdit?.isUsed} />
+
         {/* Tax Status */}
         <Controller
           name='status'
@@ -102,27 +116,16 @@ function TaxForm({ onEdit, onCreate, taxToEdit, handleClose, isSubmitting }: Tax
                   />
                 }
               />
-              <FormHelperText>Inactive taxes cannot be used when creating journal entries</FormHelperText>
+              <FormHelperText>Inactive rates are unavailable for new selections.</FormHelperText>
             </Box>
           )}
         />
       </Stack>
 
       {/* Buttons */}
-      <Stack spacing={2} direction='row' alignItems='center' justifyContent='start'>
+      <DrawerActions>
         {/* Create Button */}
-        <Button
-          variant='contained'
-          disabled={!isDirty || isSubmitting}
-          onClick={() =>
-            handleSubmit(
-              data => {
-                taxToEdit ? onEdit(data as TaxSubmitValues) : onCreate(data as TaxSubmitValues)
-              },
-              err => console.log(err)
-            )()
-          }
-        >
+        <Button type='submit' variant='contained' disabled={!isDirty || isSubmitting}>
           {taxToEdit ? 'Edit' : 'Create'}
         </Button>
 
@@ -135,9 +138,9 @@ function TaxForm({ onEdit, onCreate, taxToEdit, handleClose, isSubmitting }: Tax
             handleClose()
           }}
         >
-          Close
+          Cancel
         </Button>
-      </Stack>
+      </DrawerActions>
     </Stack>
   )
 }

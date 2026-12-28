@@ -9,6 +9,7 @@ use Modules\Accounting\DTO\PeriodManagement\CreateFiscalYearData;
 use Modules\Accounting\Enums\PeriodManagement\FiscalYearStatus;
 use Modules\Accounting\Rules\PeriodManagement\FiscalYearCreateRules;
 use Modules\Accounting\Services\PeriodManagement\AccountingPeriodFactory;
+use Modules\Accounting\Services\PeriodManagement\CalendarBounds;
 use Modules\Accounting\Repositories\PeriodManagement\FiscalYearRepository;
 use Modules\Accounting\Models\PeriodManagement\FiscalYear;
 use Throwable;
@@ -46,12 +47,11 @@ final readonly class CreateFiscalYearHandler
             $this->rules->validateDateRange($data->start, $data->end);
 
             // Ensure no overlap with existing fiscal years
+            $this->fiscalYears->lockCalendar();
             $this->rules->ensureNoOverlap($data->start, $data->end);
 
             // Only one fiscal year can stay open/current in the accounting cycle
-            if ($data->isCurrent) {
-                $this->fiscalYears->closeAllAndUnsetCurrent();
-            }
+            $effects = $data->isCurrent ? $this->fiscalYears->closeActiveYears() : [];
 
             $isCurrent = $data->isCurrent;
             $status = $isCurrent
@@ -76,6 +76,7 @@ final readonly class CreateFiscalYearHandler
 
             // Generate the twelve monthly periods for the fiscal year
             $this->periodGenerator->generateTwelveMonthlyPeriods($fy, $data->start);
+            CalendarBounds::assertYears($fy->company_id, [$fy->id], 'date_range');
 
             $fresh = $fy->load('periods');
 
@@ -86,6 +87,8 @@ final readonly class CreateFiscalYearHandler
                 $this->snapshotFiscalYear($fresh),
                 [
                     'request_id' => request()->header('X-Request-ID'),
+                    'reason' => $data->reason,
+                    ...$effects,
                 ]
             );
 

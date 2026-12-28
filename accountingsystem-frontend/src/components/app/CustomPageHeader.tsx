@@ -14,7 +14,7 @@ import PageTitle from './PageTitle'
 
 interface PageHeaderProps {
   title: string
-  description?: string
+  description?: ReactNode
   children?: ReactNode
 }
 
@@ -42,7 +42,11 @@ function CustomPageHeader({ title, description, children }: PageHeaderProps) {
           </Typography>
         )}
       </Stack>
-      {children}
+      {children && (
+        <Stack direction='row' gap={2} flexWrap='wrap' alignItems='center' sx={{ maxWidth: '100%' }}>
+          {children}
+        </Stack>
+      )}
     </Stack>
   )
 }

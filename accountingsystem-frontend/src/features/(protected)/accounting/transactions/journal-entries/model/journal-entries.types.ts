@@ -10,6 +10,9 @@ import type {
 // Enums
 export type JournalEntryType = 'general' | 'adjusting' | 'closing'
 export type JournalEntryStatus = 'posted' | 'draft' | 'void'
+export type JournalSort = 'date' | 'journalNumber' | 'referenceNumber' | 'amount' | 'status'
+
+export type ReviewedJournal = { id: string; version: string }
 
 /*
  +-------------------------------------------+
@@ -19,11 +22,13 @@ export type JournalEntryStatus = 'posted' | 'draft' | 'void'
 
 // Query parameters for journal entries
 export type JournalEntriesQuery = {
-  sort?: string
+  sort?: JournalSort
   type?: string
   order?: string
   search?: string
   status?: string
+  dateReview?: boolean
+  amountReview?: boolean
   perPage?: number
   currentPage?: number
 }
@@ -34,17 +39,20 @@ export type JournalItem = {
   accountName: string
   taxName?: string | null
   taxRate?: number | null
+  isGeneratedInputVat?: boolean
   description?: string | null
   type: NormalBalance
-  amount: number
+  amount: number | null
 }
 
 // Data for journal entry columns
-export type JournalEntryColumn = {
-  id: string
-  date: string
+export type JournalEntryColumn = ReviewedJournal & {
+  sourceLinked: boolean
+  date: string | null
+  dateReviewRequired?: boolean
   type: string
-  amount: number
+  amount: number | null
+  amountReviewRequired?: boolean
   status: string
   fundSource: string
   note?: string | null
@@ -79,7 +87,8 @@ export type EditEntryFormValues = z.input<typeof EditJournalEntrySchema>
 export type EditEntrySubmitValues = z.output<typeof EditJournalEntrySchema>
 
 // Wrapper type used for submitting modified journal entry data
-export type ModifiedJournalEntry = {
-  id: string
+export type JournalDraft = EditEntrySubmitValues & ReviewedJournal & { sourceLinked: boolean }
+
+export type ModifiedJournalEntry = ReviewedJournal & {
   data: EditEntrySubmitValues
 }

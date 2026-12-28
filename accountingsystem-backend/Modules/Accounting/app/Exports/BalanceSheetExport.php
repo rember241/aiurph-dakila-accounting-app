@@ -25,7 +25,10 @@ class BalanceSheetExport implements FromView, ShouldAutoSize
         private readonly array $totalAssets,
         private readonly array $totalLiabilities,
         private readonly array $totalEquities,
-        private readonly array $totalLiabilitiesEquities
+        private readonly array $totalLiabilitiesEquities,
+        private readonly array $earningsComparison,
+        private readonly bool $isPartial,
+        private readonly ?string $currencyReview = null,
     )
     {}
 
@@ -34,6 +37,7 @@ class BalanceSheetExport implements FromView, ShouldAutoSize
         return view($this->fileType == 'xlsx' ? 'accounting::balance-sheet.excel' : 'accounting::balance-sheet.csv',
             [
                 'companyName' => $this->companyName,
+                'currencyReview' => $this->currencyReview,
                 'dateText' => $this->dateText,
                 'labels' => $this->labels,
                 'currentAssets' => $this->currentAssets,
@@ -48,7 +52,9 @@ class BalanceSheetExport implements FromView, ShouldAutoSize
                 'totalAssets' => $this->totalAssets,
                 'totalLiabilities' => $this->totalLiabilities,
                 'totalEquities' => $this->totalEquities,
-                'totalLiabilitiesEquities' => $this->totalLiabilitiesEquities
+                'totalLiabilitiesEquities' => $this->totalLiabilitiesEquities,
+                'earningsComparison' => $this->earningsComparison,
+                'isPartial' => $this->isPartial,
             ]
         );
     }

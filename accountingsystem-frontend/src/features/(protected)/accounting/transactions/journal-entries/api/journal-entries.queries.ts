@@ -1,9 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 
-import type {
-  JournalEntriesQuery,
-  ModifiedJournalEntry
-} from '@/features/(protected)/accounting/transactions/journal-entries/model/journal-entries.types'
+import { useFinancialMutation } from '@/features/(protected)/accounting/shared/useFinancialMutation'
+import { useSetupReadCompanyId } from '@/features/(protected)/accounting/setup/setup-company'
+import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
+import type { JournalEntriesQuery } from '@/features/(protected)/accounting/transactions/journal-entries/model/journal-entries.types'
 import {
   createJournalEntry,
   editJournalEntry,
@@ -20,10 +20,13 @@ import {
  * @param {JournalEntriesQuery} query The search/sort/filter/pagination parameters
  */
 export function useJournalEntriesQuery(query: JournalEntriesQuery) {
+  const companyId = useSetupReadCompanyId([APP_ABILITIES.journalRead])
+
   return useQuery({
-    queryKey: ['journalEntries', query],
-    queryFn: () => fetchJournalEntries(query),
-    placeholderData: previousData => previousData, // Prevents table flickering when fetching data
+    queryKey: ['journalEntries', companyId, 'list', query],
+    queryFn: companyId ? ({ signal }) => fetchJournalEntries(query, companyId, signal) : skipToken,
+    placeholderData: () => undefined,
+    retry: false,
     staleTime: 10_000
   })
 }
@@ -34,60 +37,28 @@ export function useJournalEntriesQuery(query: JournalEntriesQuery) {
  * @param {string} journalEntryId - The ID of the journal entry to be retrieved
  */
 export function useEditJournalEntryQuery(journalEntryId: string) {
+  const companyId = useSetupReadCompanyId([APP_ABILITIES.journalRead])
+
   return useQuery({
-    queryKey: ['journalEntries', journalEntryId],
-    queryFn: () => fetchEntryForEdit(journalEntryId)
+    queryKey: ['journalEntries', companyId, 'edit', journalEntryId],
+    queryFn: companyId && journalEntryId ? ({ signal }) => fetchEntryForEdit(journalEntryId, companyId, signal) : skipToken,
+    placeholderData: () => undefined,
+    retry: false
   })
 }
 
-/**
- * Custom hook to create a new journal entry based on the given data
- */
 export function useCreateJournalEntryMutation() {
-  // Used to invalidate cached queries, forces refresh of journal entries table
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: createJournalEntry,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['journalEntries'] })
-  })
+  return useFinancialMutation('journal.create', createJournalEntry)
 }
 
-/**
- * Custom hook to edit a journal entry that was saved as a draft
- */
 export function useEditJournalEntryMutation() {
-  // Used to invalidate cached queries, forces refresh of journal entries table
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (modifiedEntry: ModifiedJournalEntry) => editJournalEntry(modifiedEntry),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['journalEntries'] })
-  })
+  return useFinancialMutation('journal.update', editJournalEntry)
 }
 
-/**
- * Custom hook to post a journal entry that was saved as draft
- */
 export function usePostJournalEntryMutation() {
-  // Used to invalidate cached queries, forces refresh of journal entries table
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: postJournalEntry,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['journalEntries'] })
-  })
+  return useFinancialMutation('journal.post', postJournalEntry)
 }
 
-/**
- * Custom hook to void a journal entry that was saved as draft or already posted
- */
 export function useVoidJournalEntryMutation() {
-  // Used to invalidate cached queries, forces refresh of journal entries table
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: voidJournalEntry,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['journalEntries'] })
-  })
+  return useFinancialMutation('journal.void', voidJournalEntry)
 }

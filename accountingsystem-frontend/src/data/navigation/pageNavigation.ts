@@ -40,7 +40,6 @@ const homeCrumb = {
   icon: findMenuTrail('/home', menu)?.[0]?.icon ?? 'bx-home-circle'
 }
 
-const accountingSetup = findMenuTrail('/accounting/setup/accounts', menu)?.[0]
 const closing = { label: 'Closing', icon: 'bx-calendar' }
 
 const journalPageIcons = new Map([
@@ -49,7 +48,6 @@ const journalPageIcons = new Map([
 ])
 
 const pagesOutsideMenu: Record<string, { section?: BreadcrumbItem; icon: string }> = {
-  '/accounting/setup/defaults': { section: accountingSetup, icon: 'bx-cog' },
   '/accounting/closing/period': { section: closing, icon: 'bx-calendar-check' },
   '/accounting/closing/year-end': { section: closing, icon: 'bx-calendar-event' }
 }

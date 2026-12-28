@@ -1,3 +1,4 @@
+import { setupRequest } from '../../setup-company'
 import { laravelBrowserClient } from '@/lib/axios/auth/laravel-browser-client'
 
 import type {
@@ -12,27 +13,26 @@ type ResourceCollection<T> = {
   data: T[]
 }
 
+function normalizeTax(row: TaxColumn): TaxColumn {
+  return { ...row, journalInputVat: row.journalInputVat === true }
+}
+
 /**
  * Retrieves all taxes from the backend server
  *
  * @param {TaxesQuery} query
  * @return {Promise<Paginated<TaxColumn>>}
  */
-export async function fetchTaxes(query: TaxesQuery): Promise<Paginated<TaxColumn>> {
+export async function fetchTaxes(
+  query: TaxesQuery,
+  companyId: string,
+  signal?: AbortSignal
+): Promise<Paginated<TaxColumn>> {
   const queryString = toQueryString(query)
 
-  const response = await laravelBrowserClient.get(`/api/v1/taxes?${queryString}`)
+  const response = await laravelBrowserClient.get(`/api/v1/taxes?${queryString}`, setupRequest(companyId, signal))
 
-  // Only return paginated data when isPaginated is set to true
-  if (query.isPaginated) return response.data as Paginated<TaxColumn>
-
-  return response.data
-}
-
-export async function fetchActiveTaxes(): Promise<TaxColumn[]> {
-  const response = await laravelBrowserClient.get('/api/v1/taxes', { params: { is_paginated: false } })
-
-  return readCollectionOrThrow<TaxColumn>(response.data)
+  return { ...response.data, data: readCollectionOrThrow<TaxColumn>(response.data).map(normalizeTax) }
 }
 
 /**
@@ -40,8 +40,8 @@ export async function fetchActiveTaxes(): Promise<TaxColumn[]> {
  *
  * @param {TaxSubmitValues} newTax - The validated data entered from a "New Tax" form
  */
-export async function createTax(newTax: TaxSubmitValues) {
-  const response = await laravelBrowserClient.post('/api/v1/taxes', newTax)
+export async function createTax(newTax: TaxSubmitValues, companyId: string) {
+  const response = await laravelBrowserClient.post('/api/v1/taxes', newTax, setupRequest(companyId))
 
   return response.data
 }
@@ -52,8 +52,8 @@ export async function createTax(newTax: TaxSubmitValues) {
  * @param id The ID of the tax to modify
  * @param data Contains the modified data for this tax
  */
-export async function editTax({ id, data }: ModifiedTax) {
-  const response = await laravelBrowserClient.patch(`/api/v1/taxes/${id}`, data)
+export async function editTax({ id, data }: ModifiedTax, companyId: string) {
+  const response = await laravelBrowserClient.patch(`/api/v1/taxes/${id}`, data, setupRequest(companyId))
 
   return response.data
 }
@@ -63,8 +63,8 @@ export async function editTax({ id, data }: ModifiedTax) {
  *
  * @param taxId The ID of the tax to softly delete or permanently delete
  */
-export async function deleteTax(taxId: string) {
-  const response = await laravelBrowserClient.delete(`/api/v1/taxes/${taxId}`)
+export async function deleteTax(taxId: string, companyId: string) {
+  const response = await laravelBrowserClient.delete(`/api/v1/taxes/${taxId}`, setupRequest(companyId))
 
   return response.data
 }

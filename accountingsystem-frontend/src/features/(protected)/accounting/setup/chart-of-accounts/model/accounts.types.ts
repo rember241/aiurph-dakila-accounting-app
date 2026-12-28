@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { zUuid } from '@/lib/schemas/uuid'
+import type { CurrencyAmount } from '@/utils/currencyFormatter'
 
 export type CoreType = 'asset' | 'liability' | 'equity' | 'revenue' | 'expense'
 
@@ -39,13 +40,16 @@ export type AccountColumn = {
   type: CoreType
   account_type_id?: number | null
   account_type_name?: string | null
+  account_type_code?: string | null
   detail_type_id?: number | null
   detail_type_name?: string | null
+  detail_type_code?: string | null
   normal_balance: NormalBalance
   parent_id: string | null
   is_posting: boolean
   status: AccountStatus
   is_contra: boolean
+  contra_account_id?: string | null
   statement_group: StatementGroup
   description?: string | null
   is_system: boolean
@@ -104,9 +108,9 @@ export type AccountTransaction = {
   date: string
   journalNumber: string
   description: string
-  debit: number
-  credit: number
-  balance: number
+  debit: CurrencyAmount
+  credit: CurrencyAmount
+  balance: CurrencyAmount
 }
 
 export const ACCOUNT_CORE_TYPE_ORDER: CoreType[] = ['asset', 'liability', 'equity', 'revenue', 'expense']
@@ -173,13 +177,16 @@ export const accountColumnSchema = z.object({
   type: coreTypeSchema,
   account_type_id: z.number().int().nullable().optional(),
   account_type_name: z.string().nullable().optional(),
+  account_type_code: z.string().nullable().optional(),
   detail_type_id: z.number().int().nullable().optional(),
   detail_type_name: z.string().nullable().optional(),
+  detail_type_code: z.string().nullable().optional(),
   normal_balance: normalBalanceSchema,
   parent_id: zUuid().nullable(),
   is_posting: z.boolean(),
   status: accountStatusSchema,
   is_contra: z.boolean(),
+  contra_account_id: zUuid().nullable().optional(),
   statement_group: statementGroupSchema,
   description: z.string().nullable().optional(),
   is_system: z.boolean(),

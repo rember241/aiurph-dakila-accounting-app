@@ -10,43 +10,48 @@ use Modules\Accounting\Enums\PeriodManagement\FiscalYearStatus;
 use Modules\Accounting\Enums\PeriodManagement\PeriodStatus;
 use Modules\Accounting\Models\PeriodManagement\AccountingPeriod;
 use Modules\Accounting\Models\PeriodManagement\FiscalYear;
+use Modules\Accounting\Repositories\PeriodManagement\FiscalYearRepository;
 use Modules\Accounting\Services\CurrentTenantContext;
+use Modules\Accounting\Services\PeriodManagement\CalendarBounds;
 
 final class TransitionPeriodStatusHandler
 {
     public function __construct(
         private readonly AuditLogService $auditLogService,
+        private readonly FiscalYearRepository $years,
         private readonly CurrentTenantContext $currentTenantContext
-    )
-    {
-    }
+    ) {}
 
     public function handle(TransitionPeriodStatusData $data): AccountingPeriod
     {
         return DB::transaction(function () use ($data) {
+            // Use the same company, period, year lock order as other calendar writers.
+            $this->years->lockCalendar();
             $tenantId = $this->currentTenantContext->id();
 
             $period = AccountingPeriod::query()
                 ->forTenant($tenantId)
-                ->with('fiscalYear')
                 ->lockForUpdate()
                 ->findOrFail($data->periodId);
+            // Serialize transitions within a year before counting open periods.
+            // Otherwise two simultaneous final closes can each miss the other.
+            $year = FiscalYear::query()->forCompany($tenantId)->lockForUpdate()->find($period->fiscal_year_id);
+            CalendarBounds::assertPeriod($tenantId, $period->id, 'status');
+            $period->setRelation('fiscalYear', $year);
             $before = $this->snapshotPeriod($period);
 
             $current = $period->status;
             $target = $data->targetStatus;
 
-            if (
-                $period->fiscalYear !== null &&
-                $period->fiscalYear->status->value === 'closed' &&
-                $target !== PeriodStatus::CLOSED
-            ) {
-                throw ValidationException::withMessages([
-                    'status' => 'Cannot reopen or soft-close periods under a closed fiscal year.',
-                ]);
+            if ($target !== PeriodStatus::CLOSED) {
+                if ($year->status !== FiscalYearStatus::OPEN || ! $year->is_current) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Only the current open fiscal year allows reopening or soft-closing periods.',
+                    ]);
+                }
             }
 
-            if (!$current->canTransitionTo($target)) {
+            if (! $current->canTransitionTo($target)) {
                 throw ValidationException::withMessages([
                     'status' => "Cannot transition from {$current->value} to {$target->value}.",
                 ]);
@@ -55,7 +60,7 @@ final class TransitionPeriodStatusHandler
             $period->status = $target->value;
 
             match ($target) {
-                PeriodStatus::OPEN => $this->appyOpen($period),
+                PeriodStatus::OPEN => $this->applyOpen($period),
                 PeriodStatus::SOFT_CLOSED => $this->applySoftClose($period),
                 PeriodStatus::CLOSED => $this->applyClose($period),
             };
@@ -63,7 +68,7 @@ final class TransitionPeriodStatusHandler
             $period->save();
 
             if ($target === PeriodStatus::CLOSED) {
-                $this->autoCloseFiscalYearWhenAllPeriodsClosed($period);
+                $this->autoCloseFiscalYearWhenAllPeriodsClosed($period, $data->reason);
             }
 
             $fresh = $period->refresh()->load('fiscalYear');
@@ -76,6 +81,7 @@ final class TransitionPeriodStatusHandler
                 [
                     'request_id' => request()->header('X-Request-ID'),
                     'target_status' => $target->value,
+                    'reason' => $data->reason,
                 ]
             );
 
@@ -83,7 +89,7 @@ final class TransitionPeriodStatusHandler
         });
     }
 
-    private function appyOpen(AccountingPeriod $period): void
+    private function applyOpen(AccountingPeriod $period): void
     {
         $period->lock_ap = false;
         $period->lock_ar = false;
@@ -107,7 +113,7 @@ final class TransitionPeriodStatusHandler
         $period->closed_at = now();
     }
 
-    private function autoCloseFiscalYearWhenAllPeriodsClosed(AccountingPeriod $period): void
+    private function autoCloseFiscalYearWhenAllPeriodsClosed(AccountingPeriod $period, ?string $reason): void
     {
         $hasNonClosedPeriods = AccountingPeriod::query()
             ->forTenant($this->currentTenantContext->id())
@@ -119,12 +125,9 @@ final class TransitionPeriodStatusHandler
             return;
         }
 
-        $fiscalYear = FiscalYear::query()
-            ->forTenant($this->currentTenantContext->id())
-            ->lockForUpdate()
-            ->find($period->fiscal_year_id);
-
-        if ($fiscalYear === null || $fiscalYear->status === FiscalYearStatus::CLOSED) {
+        $fiscalYear = $period->fiscalYear;
+        $this->years->assertEarningsClosed($fiscalYear, 'status');
+        if ($fiscalYear->status === FiscalYearStatus::CLOSED) {
             return;
         }
 
@@ -141,7 +144,8 @@ final class TransitionPeriodStatusHandler
             $this->snapshotFiscalYear($fiscalYear),
             [
                 'request_id' => request()->header('X-Request-ID'),
-                'trigger_period_id' => (string)$period->getKey(),
+                'trigger_period_id' => (string) $period->getKey(),
+                'reason' => $reason,
             ]
         );
     }
@@ -152,15 +156,17 @@ final class TransitionPeriodStatusHandler
     private function snapshotPeriod(AccountingPeriod $period): array
     {
         return [
-            'id' => (string)$period->getKey(),
-            'tenant_id' => (string)$period->tenant_id,
-            'fiscal_year_id' => (string)$period->fiscal_year_id,
-            'period_number' => (int)$period->period_number,
-            'name' => (string)$period->name,
+            'id' => (string) $period->getKey(),
+            'tenant_id' => (string) $period->tenant_id,
+            'fiscal_year_id' => (string) $period->fiscal_year_id,
+            'start_date' => $period->start_date->toDateString(),
+            'end_date' => $period->end_date->toDateString(),
+            'period_number' => (int) $period->period_number,
+            'name' => (string) $period->name,
             'status' => $period->status->value,
-            'lock_ap' => (bool)$period->lock_ap,
-            'lock_ar' => (bool)$period->lock_ar,
-            'lock_inventory' => (bool)$period->lock_inventory,
+            'lock_ap' => (bool) $period->lock_ap,
+            'lock_ar' => (bool) $period->lock_ar,
+            'lock_inventory' => (bool) $period->lock_inventory,
             'closed_at' => $period->closed_at?->toISOString(),
         ];
     }
@@ -171,12 +177,14 @@ final class TransitionPeriodStatusHandler
     private function snapshotFiscalYear(FiscalYear $fiscalYear): array
     {
         return [
-            'id' => (string)$fiscalYear->getKey(),
-            'tenant_id' => (string)$fiscalYear->tenant_id,
-            'code' => (string)$fiscalYear->code,
-            'name' => (string)$fiscalYear->name,
+            'id' => (string) $fiscalYear->getKey(),
+            'tenant_id' => (string) $fiscalYear->tenant_id,
+            'code' => (string) $fiscalYear->code,
+            'name' => (string) $fiscalYear->name,
+            'start_date' => $fiscalYear->start_date->toDateString(),
+            'end_date' => $fiscalYear->end_date->toDateString(),
             'status' => $fiscalYear->status->value,
-            'is_current' => (bool)$fiscalYear->is_current,
+            'is_current' => (bool) $fiscalYear->is_current,
             'closed_at' => $fiscalYear->closed_at?->toISOString(),
         ];
     }

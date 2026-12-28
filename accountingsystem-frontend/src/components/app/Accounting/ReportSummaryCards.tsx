@@ -2,7 +2,7 @@ import Box from '@mui/material/Box'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 
-import CustomKpiCard from '@components/app/CustomKPICard'
+import CustomKpiCard from './CustomKPICard'
 
 type ReportSummaryItem = {
   label: string
@@ -20,9 +20,9 @@ type ReportSummaryCardsProps = {
 /** Compact, responsive KPI strip shared by accounting reports. */
 export default function ReportSummaryCards({ items, loading = false }: ReportSummaryCardsProps) {
   return (
-    <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} sx={{ width: '100%' }}>
+    <Stack direction='row' gap={2} flexWrap='wrap' sx={{ width: '100%' }}>
       {items.map(item => (
-        <Box key={item.label} sx={{ flex: 1, minWidth: 0 }}>
+        <Box key={item.label} sx={{ flex: '1 1 205px', minWidth: 0 }}>
           <CustomKpiCard
             icon={<i className={item.icon} style={{ fontSize: 24 }} />}
             iconColor={item.tone}

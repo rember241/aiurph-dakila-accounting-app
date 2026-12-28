@@ -1,85 +1,48 @@
-'use client'
+import { Alert, LinearProgress, Stack, Typography } from '@mui/material'
 
-import React from 'react'
-
-import Typography from '@mui/material/Typography'
-
-import { Stack } from '@mui/material'
-import { format } from 'date-fns'
-
-import CustomKPICard from '@components/app/CustomKPICard'
-
-import LinearProgressWithLabel from '@components/app/LinearProgressWithLabel'
-
+import CustomKPICard from '@components/app/Accounting/CustomKPICard'
 import type { PeriodManagementKpiResponse } from '@/features/(protected)/accounting/setup/period-management/models/period-management.types'
+import { currentProgress } from '@/features/(protected)/accounting/setup/period-management/utils/closure'
 
-type AccountingPeriodKPIProps = {
-  kpi: PeriodManagementKpiResponse | null
-  isLoading?: boolean
-}
+export default function AccountingPeriodKPI({ kpi }: { kpi: PeriodManagementKpiResponse }) {
+  const year = kpi.current_fiscal_year
+  const progress = currentProgress(kpi)
 
-function AccountingPeriodKpi({ kpi, isLoading = false }: AccountingPeriodKPIProps) {
-  const fiscalYear = kpi?.current_fiscal_year ?? null
-  const daysLeftInCurrentYear = kpi?.days_left_in_current_year ?? 0
-
-  const closingProgress = kpi?.closing_progress ?? {
-    closed_periods: 0,
-    total_periods: 0,
-    percentage: 0
-  }
-
-  const startDateFormatted = fiscalYear ? format(new Date(fiscalYear.start_date), 'MMMM yyyy') : ''
-  const endDateFormatted = fiscalYear ? format(new Date(fiscalYear.end_date), 'MMMM yyyy') : ''
+  if (!year) return <Alert severity='info'>No current fiscal year.</Alert>
 
   return (
-    <>
-      <Stack spacing={6} direction='row'>
-        <CustomKPICard
-          label='Current Year Period'
-          iconString='bx-tachometer'
-          iconColor={fiscalYear?.status === 'closed' ? 'error' : 'success'}
-          value={fiscalYear?.status ? fiscalYear.status.charAt(0).toUpperCase() + fiscalYear.status.slice(1) : ''}
-          titleColor='text-success'
-          loading={isLoading}
-          error={null}
-        >
-          <Typography variant='h6' color='text.secondary'>
-            {daysLeftInCurrentYear} days left
-          </Typography>
-          <Typography variant='caption'>
-            {startDateFormatted} to {endDateFormatted}
-          </Typography>
-        </CustomKPICard>
-
-        <CustomKPICard
-          label='Closing Progress'
-          iconString='bx-pie-chart'
-          iconColor='primary'
-          value={`${closingProgress.closed_periods}/${closingProgress.total_periods} Periods`}
-          titleColor='text-primary'
-          loading={isLoading}
-          error={null}
-        >
-          <LinearProgressWithLabel value={closingProgress.percentage} />
-          <Typography variant='subtitle2' color='text.secondary'>
-            {`${Math.round(closingProgress.percentage)}% of ${closingProgress.total_periods}`}
-          </Typography>
-        </CustomKPICard>
-
-        <CustomKPICard
-          label='Blocked Transactions'
-          iconString='bx-block'
-          iconColor='secondary'
-          value='12'
-          titleColor='text-secondary'
-          loading={isLoading}
-          error={null}
-        >
-          <Typography variant='caption'>To be implemented</Typography>
-        </CustomKPICard>
-      </Stack>
-    </>
+    <Stack direction={{ xs: 'column', sm: 'row' }} gap={3} sx={{ mb: 4, '& > *': { flex: 1 } }}>
+      <CustomKPICard label='Current fiscal year' iconString='bx-calendar' value={year.code} iconColor='primary'>
+        <Typography variant='body2'>
+          {year.start_date.slice(0, 10)} – {year.end_date.slice(0, 10)}
+        </Typography>
+        <Typography variant='body2'>
+          {year.status === 'closed' ? 'Closed' : `${kpi.days_left_in_current_year} days left`}
+        </Typography>
+      </CustomKPICard>
+      {progress ? (
+        <>
+          <CustomKPICard
+            label='Final close progress'
+            iconString='bx-pie-chart'
+            iconColor='success'
+            value={`${progress.final}/${progress.total}`}
+          >
+            <Typography variant='body2'>{progress.percentage}% finally closed</Typography>
+            <LinearProgress aria-label='Final close progress' variant='determinate' value={progress.percentage} />
+          </CustomKPICard>
+          <CustomKPICard
+            label='Soft-closed periods'
+            iconString='bx-time-five'
+            iconColor='warning'
+            value={progress.soft}
+          >
+            <Typography variant='body2'>Excluded from final close progress</Typography>
+          </CustomKPICard>
+        </>
+      ) : (
+        <Alert severity='warning'>Separate final and soft closure counts are unavailable.</Alert>
+      )}
+    </Stack>
   )
 }
-
-export default AccountingPeriodKpi

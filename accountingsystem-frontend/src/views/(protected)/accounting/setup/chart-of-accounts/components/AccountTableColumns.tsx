@@ -1,4 +1,4 @@
-import { GridActionsCellItem, type GridColDef } from '@mui/x-data-grid'
+import { GridActionsCell, type GridColDef } from '@mui/x-data-grid'
 
 import Box from '@mui/material/Box'
 
@@ -6,6 +6,7 @@ import Chip from '@mui/material/Chip'
 
 import Tooltip from '@mui/material/Tooltip'
 
+import { RegisterButton } from '@components/app/ServerRegister'
 import type { AccountColumn } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
 
 export function getAccountTableColumns(actions: {
@@ -20,15 +21,14 @@ export function getAccountTableColumns(actions: {
 
   return [
     {
-      field: '__check__',
-      headerName: '',
-      align: 'center',
-      sortable: false,
-      filterable: false
+      field: 'code',
+      headerName: 'CODE',
+      width: 112
     },
     {
       field: 'name',
       headerName: 'NAME',
+      minWidth: 245,
       flex: 1,
       renderCell: params => {
         const row = params.row
@@ -59,6 +59,7 @@ export function getAccountTableColumns(actions: {
     {
       field: 'account_type_name',
       headerName: 'ACCOUNT TYPE',
+      minWidth: 208,
       flex: 1,
       renderCell: params => {
         const row = params.row
@@ -79,6 +80,7 @@ export function getAccountTableColumns(actions: {
     {
       field: 'detail_type_name',
       headerName: 'DETAIL TYPE',
+      minWidth: 170,
       flex: 1,
       renderCell: params => {
         const row = params.row
@@ -87,56 +89,25 @@ export function getAccountTableColumns(actions: {
       }
     },
 
-    // {
-    //   field: 'is_posting',
-    //   headerName: 'POSTING',
-    //   type: 'boolean',
-    //   width: 120,
-    //   renderCell: params => {
-    //     const row = params.row as AccountColumn
-    //
-    //     return row.is_posting ? (
-    //       <Chip color={'info'} label={'Posting'} variant={'tonal'} />
-    //     ) : (
-    //       <Chip color={'secondary'} label={'Non-Posting'} variant={'tonal'} />
-    //     )
-    //   }
-    // },
-
     {
       field: 'actions',
       headerName: 'ACTIONS',
       type: 'actions',
+      width: 144,
       renderCell: params => {
         const row = params.row
 
-        const locked = row.is_system
-
-        return [
-          <Box key='view' sx={{ pr: 0 }}>
-            <GridActionsCellItem icon={<i className='bx bx-show' />} label='View' onClick={() => actions.onView(row)} />
-          </Box>,
-          <Box key='edit' sx={{ pr: 0 }}>
-            <GridActionsCellItem
-              icon={<i className='bx bx-pencil' />}
-              label='Edit'
-              onClick={() => actions.onEdit(row)}
-              disabled={locked || !canEditAccounts}
-            />
-          </Box>,
-          ...(canDeleteAccounts
-            ? [
-                <Box key='delete' sx={{ pr: 0 }}>
-                  <GridActionsCellItem
-                    icon={<i className='bx bx-trash' />}
-                    label='Delete'
-                    onClick={() => actions.onDelete(row)}
-                    disabled={locked}
-                  />
-                </Box>
-              ]
-            : [])
-        ]
+        return (
+          <GridActionsCell {...params} suppressChildrenValidation>
+            <RegisterButton icon='show' label={`View ${row.name}`} onClick={() => actions.onView(row)} />
+            {!row.is_system && canEditAccounts && (
+              <RegisterButton icon='pencil' label={`Edit ${row.name}`} onClick={() => actions.onEdit(row)} />
+            )}
+            {!row.is_system && canDeleteAccounts && (
+              <RegisterButton icon='trash' color='error' label={`Delete ${row.name}`} onClick={() => actions.onDelete(row)} />
+            )}
+          </GridActionsCell>
+        )
       }
     }
   ]

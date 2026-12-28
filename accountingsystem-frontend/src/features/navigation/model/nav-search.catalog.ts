@@ -55,19 +55,29 @@ export const NAV_SEARCH_CATALOG: NavSearchEntry[] = [
     requiredAbilities: [APP_ABILITIES.accountingRead, APP_ABILITIES.journalRead]
   },
   {
+    id: 'accounting-defaults',
+    label: 'Accounting Defaults',
+    description: 'Review the default posting accounts for this company.',
+    href: '/accounting/setup/defaults',
+    icon: 'bx-list-check',
+    section: 'Accounting',
+    keywords: ['default', 'posting', 'account'],
+    requiredAbilities: [APP_ABILITIES.accountingRead]
+  },
+  {
     id: 'accounting-fund-sources',
     label: 'Fund Sources',
-    description: 'Register bank accounts and cash fund sources used in payment and journal transactions.',
+    description: 'Manage funds and review posted activity by account and journal.',
     href: '/accounting/setup/fund-sources',
     icon: 'bx-wallet-alt',
     section: 'Accounting',
-    keywords: ['bank', 'cash', 'fund', 'account', 'petty cash', 'bank account'],
+    keywords: ['fund', 'activity', 'grant', 'journal', 'account'],
     requiredAbilities: [APP_ABILITIES.accountingRead, APP_ABILITIES.journalRead]
   },
   {
     id: 'accounting-taxes',
     label: 'Taxes',
-    description: 'Configure tax rates and codes applied to sales and purchase transactions.',
+    description: 'Configure tax rates and designate input VAT for manual journals.',
     href: '/accounting/setup/taxes',
     icon: 'bx-receipt',
     section: 'Accounting',
@@ -110,6 +120,16 @@ export const NAV_SEARCH_CATALOG: NavSearchEntry[] = [
   },
 
   // ─── Accounting — Reports ─────────────────────────────────────────────────────
+  {
+    id: 'accounting-fund-overview',
+    label: 'Fund Overview',
+    description: 'Compare opening positions, operating results and closing positions across funds.',
+    href: '/accounting/reports/fund-overview',
+    icon: 'bx-pie-chart-alt-2',
+    section: 'Accounting',
+    keywords: ['fund', 'position', 'balance', 'grant', 'unassigned', 'transfer'],
+    requiredAbilities: [APP_ABILITIES.accountingRead]
+  },
   {
     id: 'accounting-trial-balance',
     label: 'Trial Balance',

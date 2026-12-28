@@ -3,15 +3,18 @@
 namespace Modules\Accounting\Services\IncomeStatement;
 
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Facades\Excel;
 use Modules\Accounting\Exports\IncomeStatementExport;
+use Modules\Accounting\Exports\ReportSnapshot;
 use Modules\Accounting\Models\ChartOfAccounts\Account;
-use Modules\Accounting\Models\JournalEntries\JournalItem;
 use Modules\Accounting\Services\CurrentTenantContext;
-use Modules\Users\Models\Company;
+use Modules\Accounting\Services\Reconciliation\AccountingDay;
+use Modules\Accounting\Services\Reports\PostedReportLines;
+use Modules\Accounting\Services\Reports\ReportComparison;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 final readonly class IncomeStatementQueryService
@@ -21,12 +24,17 @@ final readonly class IncomeStatementQueryService
     ) {}
 
     /**
-     * Returns revenue and expense accounts with their
+     * Returns revenue and expenses with their
      * transaction data for the income statement report
      *
      * @param array $params The validated parameters from GenerateIncomeStatementRequest
      */
     public function generateReport(array $params): array
+    {
+        return $this->buildReport($params, withHistory: true);
+    }
+
+    private function buildReport(array $params, bool $withHistory): array
     {
         $companyId = $this->currentTenantContext->companyId();
         $isComparingSpecificPeriod = isset($params['compareWith']) && $params['compareWith'] === 'specific';
@@ -41,7 +49,7 @@ final readonly class IncomeStatementQueryService
                 ]]
             : $this->resolveComparisonPeriods($params);
         $numberOfPeriods   = (int) ($params['numberOfPeriods'] ?? 1);
-        $accounts          = $this->getAccountLedgerData($params, $companyId, $comparisonPeriods, $numberOfPeriods);
+        $accounts          = $this->getAccountLedgerData($params, $companyId, $comparisonPeriods, $numberOfPeriods, $withHistory);
 
         // Separate accounts
         $revenueAccounts = $accounts->where('type', 'revenue');
@@ -50,7 +58,7 @@ final readonly class IncomeStatementQueryService
         // Compute totals
         $totalRevenue = $this->computeTotalsArray($revenueAccounts, $comparisonPeriods, $numberOfPeriods, $isComparingSpecificPeriod);
         $totalExpense = $this->computeTotalsArray($expenseAccounts, $comparisonPeriods, $numberOfPeriods, $isComparingSpecificPeriod);
-        $netTotal     = collect($totalRevenue)
+        $netTotal = collect($totalRevenue)
             ->map(fn ($value, $index) => bcsub($value, $totalExpense[$index], 2))
             ->values()
             ->all();
@@ -59,6 +67,9 @@ final readonly class IncomeStatementQueryService
         $labels = $this->buildLabels($params, $comparisonPeriods, $numberOfPeriods, $isComparingSpecificPeriod);
 
         return [
+            'isPartial' => Account::query()->forCompany($companyId)
+                ->where('is_posting', true)->whereIn('type', ['revenue', 'expense'])
+                ->whereNotIn('id', $params['accountIds'])->exists(),
             'labels'       => $labels,
             'accounts'     => $accounts->values(),
             'totalRevenue' => $totalRevenue,
@@ -75,45 +86,26 @@ final readonly class IncomeStatementQueryService
      */
     public function downloadReport(array $params): Response|BinaryFileResponse
     {
-        $companyId         = $this->currentTenantContext->companyId();
-        $isComparingSpecificPeriod = isset($params['compareWith']) && $params['compareWith'] === 'specific';
-
-        $comparisonPeriods = $isComparingSpecificPeriod
-            ? [
-                [
-                    'label'     => $this->formatPeriodLabel($params['compareStartDate'], $params['compareEndDate']),
-                    'startDate' => $params['compareStartDate'],
-                    'endDate'   => $params['compareEndDate'],
-                ]
-            ]
-            : $this->resolveComparisonPeriods($params);
-        $numberOfPeriods   = (int) ($params['numberOfPeriods'] ?? 1);
-        $accounts           = $this->getAccountLedgerData($params, $companyId, $comparisonPeriods, $numberOfPeriods);
-
-        // Separate accounts
-        $revenueAccounts = $accounts->where('type', 'revenue');
-        $expenseAccounts = $accounts->where('type', 'expense');
-
-        // Compute totals
-        $totalRevenue = $this->computeTotalsArray($revenueAccounts, $comparisonPeriods, $numberOfPeriods, $isComparingSpecificPeriod);
-        $totalExpense = $this->computeTotalsArray($expenseAccounts, $comparisonPeriods, $numberOfPeriods, $isComparingSpecificPeriod);
-        $netTotal     = collect($totalRevenue)
-            ->map(fn ($value, $index) => bcsub($value, $totalExpense[$index], 2))
-            ->values()
-            ->all();
-
-        // Build date labels array
-        $labels = $this->buildLabels($params, $comparisonPeriods, $numberOfPeriods, $isComparingSpecificPeriod);
+        $report = $this->buildReport($params, withHistory: ReportSnapshot::requested());
+        $snapshot = ReportSnapshot::verify(self::class, $params, $report);
+        $labels = $report['labels'];
+        $labels[0] .= " ({$params['startDate']} to {$params['endDate']})";
+        if ($report['isPartial']) {
+            $labels[0] .= ' (Partial - selected accounts)';
+        }
+        $revenueAccounts = $report['accounts']->where('type', 'revenue')->values()->toArray();
+        $expenseAccounts = $report['accounts']->where('type', 'expense')->values()->toArray();
 
         return match ($params['fileType']) {
             'pdf' => Pdf::loadView('accounting::income-statement.pdf', [
-                'companyName'      => Company::find($companyId)?->name ?? '',
+                'companyName'      => $snapshot->companyName,
+                'currencyReview'   => $snapshot->currencyReview,
                 'labels'           => $labels,
-                'revenueAccounts'  => $revenueAccounts->toArray(),
-                'expenseAccounts'  => $expenseAccounts->toArray(),
-                'totalRevenue'     => $totalRevenue,
-                'totalExpense'     => $totalExpense,
-                'netTotal'         => $netTotal,
+                'revenueAccounts'  => $revenueAccounts,
+                'expenseAccounts'  => $expenseAccounts,
+                'totalRevenue'     => $report['totalRevenue'],
+                'totalExpense'     => $report['totalExpense'],
+                'netTotal'         => $report['netTotal'],
             ])
                 ->setPaper('a4', count($labels) <= 3 ? 'portrait' : 'landscape')
                 ->setOptions(['enable_php' => true])
@@ -121,13 +113,14 @@ final readonly class IncomeStatementQueryService
 
             'csv', 'xlsx' => Excel::download(new IncomeStatementExport(
                 $params['fileType'],
-                Company::find($companyId)?->name ?? '',
+                $snapshot->companyName,
                 $labels,
-                $revenueAccounts->toArray(),
-                $expenseAccounts->toArray(),
-                $totalRevenue,
-                $totalExpense,
-                $netTotal,
+                $revenueAccounts,
+                $expenseAccounts,
+                $report['totalRevenue'],
+                $report['totalExpense'],
+                $report['netTotal'],
+                currencyReview: $snapshot->currencyReview,
             ), "income-statement.{$params['fileType']}"),
         };
     }
@@ -152,10 +145,10 @@ final readonly class IncomeStatementQueryService
         $startDate  = $params['startDate'];
         $endDate    = $params['endDate'];
 
-        for ($i = 0; $i < $numberOfPeriods; $i++) {
+        for ($i = 1; $i <= $numberOfPeriods; $i++) {
             $period = match ($compareWith) {
-                'period'     => $this->getPreviousPeriodDates($startDate, $endDate),
-                'fiscalYear' => $this->getSamePeriodLastYear($startDate, $endDate, $i + 1),
+                'period' => ReportComparison::previousPeriod($startDate, $endDate, $i),
+                'fiscalYear' => ReportComparison::previousYear($startDate, $endDate, $i),
             };
 
             $periods[] = [
@@ -163,56 +156,9 @@ final readonly class IncomeStatementQueryService
                 'startDate' => $period['startDate'],
                 'endDate'   => $period['endDate'],
             ];
-
-            // For period comparison, each iteration steps back one more period
-            if ($compareWith === 'period') {
-                $startDate = $period['startDate'];
-                $endDate   = $period['endDate'];
-            }
         }
 
         return $periods;
-    }
-
-    /**
-     * Computes the previous period date range based on the passed in date range
-     */
-    private function getPreviousPeriodDates(string $startDate, string $endDate): array
-    {
-        $start = Carbon::parse($startDate);
-        $end   = Carbon::parse($endDate);
-
-        if ($start->isStartOfYear() && $end->isEndOfYear()) {
-            return [
-                'startDate' => $start->copy()->subYear()->startOfYear()->toDateString(),
-                'endDate'   => $start->copy()->subYear()->endOfYear()->toDateString(),
-            ];
-        }
-
-        if ($start->isStartOfMonth() && $end->isEndOfMonth()) {
-            return [
-                'startDate' => $start->copy()->subMonth()->startOfMonth()->toDateString(),
-                'endDate'   => $start->copy()->subMonth()->endOfMonth()->toDateString(),
-            ];
-        }
-
-        $periodLengthInDays = $start->diffInDays($end);
-
-        return [
-            'startDate' => $start->copy()->subDays($periodLengthInDays + 1)->toDateString(),
-            'endDate'   => $start->copy()->subDay()->toDateString(),
-        ];
-    }
-
-    /**
-     * Returns the same date range shifted back by N fiscal years
-     */
-    private function getSamePeriodLastYear(string $startDate, string $endDate, int $yearsBack): array
-    {
-        return [
-            'startDate' => Carbon::parse($startDate)->subYears($yearsBack)->toDateString(),
-            'endDate'   => Carbon::parse($endDate)->subYears($yearsBack)->toDateString(),
-        ];
     }
 
     /**
@@ -229,7 +175,7 @@ final readonly class IncomeStatementQueryService
         }
 
         // Full year e.g. "2026"
-        if ($start->isStartOfYear() && $end->isEndOfYear()) {
+        if ($start->isStartOfYear() && $end->isEndOfYear() && $start->isSameYear($end)) {
             return $start->format('Y');
         }
 
@@ -240,173 +186,61 @@ final readonly class IncomeStatementQueryService
     /**
      * Retrieves the transaction data of all accounts within the specified date range
      */
-    private function getAccountLedgerData(array $params, string $companyId, array $comparisonPeriods, int $numberOfPeriods): Collection
+    private function getAccountLedgerData(array $params, string $companyId, array $comparisonPeriods, int $numberOfPeriods, bool $withHistory): Collection
     {
-        $comparisonBalances = collect($comparisonPeriods)
-            ->map(fn ($period) => $this->getPeriodBalances(
-                $companyId,
-                $params['accountIds'],
-                $period['startDate'],
-                $period['endDate'],
-            ));
+        $accounts = Account::query()->where('company_id', $companyId)
+            ->whereIn('id', $params['accountIds'])->orderBy('name')->orderBy('id')
+            ->get(['id', 'name', 'code', 'normal_balance', 'type', 'is_contra']);
+        $ids = $accounts->pluck('id')->all();
+        $query = $this->postedLines($companyId, $ids, $params['startDate'], $params['endDate']);
+        $transactions = $withHistory ? PostedReportLines::histories($query) : collect();
+        $balances = $withHistory ? collect() : PostedReportLines::balances($query);
 
-        return Account::query()
-            ->where('accounts.company_id', $companyId)
-            ->whereIn('accounts.id', $params['accountIds'])
-            ->select('accounts.id', 'accounts.name', 'accounts.code', 'accounts.normal_balance', 'accounts.type', 'accounts.is_contra')
-            ->leftJoin('journal_items', 'accounts.id', '=', 'journal_items.account_id')
-            ->leftJoin('journal_entries', function ($join) use ($companyId, $params) {
-                $join->on('journal_items.journal_entry_id', '=', 'journal_entries.id')
-                    ->where('journal_entries.company_id', $companyId)
-                    ->where('journal_entries.status', 'posted')
-                    ->whereBetween('journal_entries.entry_date', [$params['startDate'], $params['endDate']]);
-            })
-            ->groupBy('accounts.id', 'accounts.name', 'accounts.code', 'accounts.normal_balance', 'accounts.type', 'accounts.is_contra')
-            ->selectRaw('
-            SUM(CASE
-                WHEN journal_items.type = ?
-                AND journal_entries.id IS NOT NULL
-                THEN journal_items.amount ELSE 0
-            END) as total_debit,
-            SUM(CASE
-                WHEN journal_items.type = ?
-                AND journal_entries.id IS NOT NULL
-                THEN journal_items.amount ELSE 0
-            END) as total_credit
-        ', ['debit', 'credit'])
-            ->orderBy('accounts.name')
-            ->get()
-            ->map(function ($account) use ($companyId, $params, $comparisonPeriods, $comparisonBalances, $numberOfPeriods) {
-                $transactions = $this->getTransactions(
-                    $companyId,
-                    $account->id,
-                    $params['startDate'],
-                    $params['endDate']
-                );
-
-                $debit   = (string) ($account->total_debit ?? '0.0');
-                $credit  = (string) ($account->total_credit ?? '0.0');
-                $balance = $account->normal_balance === 'debit'
-                    ? bcsub($debit, $credit, 2)
-                    : bcsub($credit, $debit, 2);
-
-                // Build previousBalances from most recent to oldest
-                $previousBalances = $comparisonBalances
-                    ->map(fn ($periodBalances) => $periodBalances->get($account->id) ?? '0.0')
-                    ->values()
-                    ->all();
-
-                // Append variance if numberOfPeriods === 1 or if comparing with a specific period
-                if (($numberOfPeriods === 1 || $params['compareWith'] === 'specific') && !empty($previousBalances))
-                    $previousBalances[] = bcsub($balance, $previousBalances[0], 2);
-
-                $result = [
-                    'id'              => $account->id,
-                    'code'            => $account->code,
-                    'name'            => $account->name,
-                    'type'            => $account->type,
-                    'normalBalance'   => $account->normal_balance,
-                    'isContra'        => $account->is_contra,
-                    'balance'         => $balance,
-                    'transactions'    => $this->attachRunningBalance($transactions, $account),
-                ];
-
-                if (!empty($comparisonPeriods))
-                    $result['previousBalances'] = $previousBalances;
-
-                return $result;
-            })
-            ->filter(function (array $account) {
-                $hasBalance = abs((float) $account['balance']) >= 0.01;
-                $hasPreviousBalance = collect($account['previousBalances'] ?? [])
-                    ->contains(fn ($value) => abs((float) $value) >= 0.01);
-
-                return $hasBalance || $hasPreviousBalance;
-            })
-            ->values();
-    }
-
-    /**
-     * Fetches balances for all accounts within a
-     * specific date range keyed by account ID
-     */
-    private function getPeriodBalances(
-        string $companyId,
-        array  $accountIds,
-        string $startDate,
-        string $endDate
-    ): Collection {
-        return JournalItem::query()
-            ->whereIn('journal_items.account_id', $accountIds)
-            ->join('journal_entries', 'journal_items.journal_entry_id', '=', 'journal_entries.id')
-            ->join('accounts', 'journal_items.account_id', '=', 'accounts.id')
-            ->where('journal_entries.company_id', $companyId)
-            ->where('journal_entries.status', 'posted')
-            ->whereBetween('journal_entries.entry_date', [$startDate, $endDate])
-            ->groupBy('journal_items.account_id', 'accounts.normal_balance')
-            ->select('journal_items.account_id', 'accounts.normal_balance')
-            ->selectRaw('
-                SUM(CASE WHEN journal_items.type = ? THEN journal_items.amount ELSE 0 END) as total_debit,
-                SUM(CASE WHEN journal_items.type = ? THEN journal_items.amount ELSE 0 END) as total_credit
-            ', ['debit', 'credit'])
-            ->get()
-            ->mapWithKeys(fn ($row) => [
-                $row->account_id => $row->normal_balance === 'debit'
-                    ? bcsub((string) $row->total_debit, (string) $row->total_credit)
-                    : bcsub((string) $row->total_credit, (string) $row->total_debit)
-            ]);
-    }
-
-    /**
-     * Fetches the posted journal entries that reference the account ID sorted by date ascending
-     */
-    private function getTransactions(string $companyId, string $accountId, string $startDate, string $endDate): Collection
-    {
-        return JournalItem::query()
-            ->where('journal_items.account_id', $accountId)
-            ->join('journal_entries', 'journal_items.journal_entry_id', '=', 'journal_entries.id')
-            ->where('journal_entries.company_id', $companyId)
-            ->where('journal_entries.status', 'posted')
-            ->whereBetween('journal_entries.entry_date', [$startDate, $endDate])
-            ->select(
-                'journal_entries.id',
-                'journal_entries.entry_date',
-                'journal_entries.prefix',
-                'journal_entries.entry_number',
-                'journal_items.description',
-                'journal_items.type',
-                'journal_items.amount',
-            )
-            ->orderBy('journal_entries.entry_date')
-            ->orderBy('journal_entries.created_at')
-            ->get();
-    }
-
-    /**
-     * Computes the running balance of an account
-     */
-    private function attachRunningBalance(Collection $transactions, Account $account): Collection
-    {
-        $runningBalance = '0.0';
-
-        return $transactions->map(function ($transaction) use (&$runningBalance, $account) {
-            $debit  = $transaction->type === 'debit'  ? (string) $transaction->amount : '0.0';
-            $credit = $transaction->type === 'credit' ? (string) $transaction->amount : '0.0';
-
-            $account->normal_balance === 'debit'
-                ? $runningBalance = bcadd($runningBalance, bcsub($debit, $credit, 2), 2)
-                : $runningBalance = bcadd($runningBalance, bcsub($credit, $debit, 2), 2) ;
-
-            return [
-                'id'            => $transaction->id,
-                'date'          => $transaction->entry_date,
-                'journalNumber' => $transaction->prefix . '-' . str_pad($transaction->entry_number, 4, '0', STR_PAD_LEFT),
-                'description'   => $transaction->description ?? '',
-                'debit'         => $debit,
-                'credit'        => $credit,
-                'balance'       => $runningBalance,
-            ];
+        $comparisonBalances = collect($comparisonPeriods)->map(function ($period) use ($companyId, $ids) {
+            return PostedReportLines::balances(
+                $this->postedLines($companyId, $ids, $period['startDate'], $period['endDate'])
+            );
         });
+
+        $rows = collect();
+        foreach ($accounts as $account) {
+            $key = $account->id;
+            // Statement signs follow core type so contra accounts reduce the section total.
+            $debitPositive = $account->type === 'expense';
+            $entries = PostedReportLines::running($transactions->pull($key, collect()), $debitPositive);
+            $balance = $entries->last()['balance'] ?? PostedReportLines::signed($balances->get($key, '0.00'), $debitPositive);
+            $previous = $comparisonBalances->map(fn ($period) => PostedReportLines::signed($period->get($key, '0.00'), $debitPositive));
+            if (bccomp($balance, '0', 2) === 0 && ! $previous->contains(fn ($value) => bccomp($value, '0', 2) !== 0)) {
+                continue;
+            }
+
+            $row = [
+                'id' => $account->id,
+                'code' => $account->code,
+                'name' => $account->name,
+                'type' => $account->type,
+                'normalBalance' => $account->normal_balance,
+                'isContra' => $account->is_contra,
+                'balance' => $balance,
+                'transactions' => $entries,
+            ];
+            if ($previous->isNotEmpty()) {
+                if ($numberOfPeriods === 1 || ($params['compareWith'] ?? null) === 'specific') {
+                    $previous->push(bcsub($balance, $previous->first(), 2));
+                }
+                $row['previousBalances'] = $previous->all();
+            }
+            $rows->push($row);
+        }
+
+        return $rows;
+    }
+
+    private function postedLines(string $companyId, array $ids, string $startDate, string $endDate): Builder
+    {
+        return PostedReportLines::query($companyId, $ids)
+            ->where('journal_entries.type', '<>', 'closing')
+            ->whereBetween(AccountingDay::column('journal_entries.entry_date'), [$startDate, $endDate]);
     }
 
     /**
@@ -434,7 +268,7 @@ final readonly class IncomeStatementQueryService
     }
 
     /**
-     * Computes the totals array for a group of accounts (revenue or expense)
+     * Computes the totals array for a group of income statement accounts
      * Index 0 is the current period total, followed by previous period totals,
      * with variance appended last if numberOfPeriods === 1 or if comparing
      * with a specific period
@@ -468,7 +302,7 @@ final readonly class IncomeStatementQueryService
         }
 
         // Append variance if numberOfPeriods === 1
-        if ($numberOfPeriods === 1 && !empty($comparisonPeriods))
+        if (($numberOfPeriods === 1 || $isComparingSpecificPeriod) && !empty($comparisonPeriods))
             $totals[] = bcsub($currentTotal, $totals[1], 2);
 
         return $totals;

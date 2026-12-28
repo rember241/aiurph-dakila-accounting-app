@@ -1,6 +1,6 @@
 import type { z } from 'zod'
 
-import type { CreateFundSourceSchema } from '@/features/(protected)/accounting/setup/fund-sources/model/fund-sources.schema'
+import type { CreateFundSourceSchema, fundActivitySchema } from './fund-sources.schema'
 
 // Enums
 export type FundSourceStatus = 'active' | 'inactive'
@@ -27,7 +27,24 @@ export type FundSourceColumn = {
   id: string
   name: string
   isUsed: boolean
+  usageCount: number
   status: FundSourceStatus
+}
+
+/*
+ +----------------------------------------+
+ |  DATA TYPES FOR FUND SOURCE ACTIVITY   |
+ +----------------------------------------+
+ */
+
+export type FundSourceActivity = z.output<typeof fundActivitySchema> & { version: string; currencyReview?: string }
+
+export type FundSourceActivityQuery = {
+  lineAccountId?: string
+  dateFrom?: string
+  dateTo?: string
+  page?: number
+  perPage?: number
 }
 
 // Mirrors the shape of the JSON response when fetching paginated fund source data

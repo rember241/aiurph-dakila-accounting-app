@@ -1,11 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 
-import type { ModifiedTax, TaxesQuery } from '@/features/(protected)/accounting/setup/taxes/model/taxes.types'
+import { sameCompanyPage, useSetupReadCompanyId, useSetupMutation } from '../../setup-company'
+
+import type { TaxesQuery } from '@/features/(protected)/accounting/setup/taxes/model/taxes.types'
 import {
   createTax,
   deleteTax,
   editTax,
-  fetchActiveTaxes,
   fetchTaxes
 } from '@/features/(protected)/accounting/setup/taxes/api/taxes.api'
 
@@ -16,10 +17,13 @@ import {
  * @param {TaxesQuery} query The search/sort/pagination parameters
  */
 export function useTaxesQuery(query: TaxesQuery) {
+  const companyId = useSetupReadCompanyId()
+
   return useQuery({
-    queryKey: ['taxes', query],
-    queryFn: () => fetchTaxes(query),
-    placeholderData: previousData => previousData, // Prevents table flickering when fetching data
+    queryKey: ['taxes', companyId, query],
+    queryFn: ({ signal }) => fetchTaxes(query, companyId, signal),
+    enabled: !!companyId,
+    placeholderData: (data, previous) => sameCompanyPage(companyId, data, previous),
     staleTime: 10_000
   })
 }
@@ -28,45 +32,19 @@ export function useTaxesQuery(query: TaxesQuery) {
  * Custom hook to create a new tax based on the given data
  */
 export function useCreateTaxMutation() {
-  // Used to invalidate cached queries, forces refresh of taxes table
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: createTax,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['taxes'] })
-  })
+  return useSetupMutation('taxes', createTax)
 }
 
 /**
  * Custom hook to edit a tax
  */
 export function useEditTaxMutation() {
-  // Used to invalidate cached queries, forces refresh of taxes table
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (modifiedTax: ModifiedTax) => editTax(modifiedTax),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['taxes'] })
-  })
+  return useSetupMutation('taxes', editTax)
 }
 
 /**
  * Custom hook to delete a tax
  */
 export function useDeleteTaxMutation() {
-  // Used to invalidate cached queries, forces refresh of taxes table
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: deleteTax,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['taxes'] })
-  })
-}
-
-export function useActiveTaxesQuery() {
-  return useQuery({
-    queryKey: ['taxes', 'active-options'],
-    queryFn: fetchActiveTaxes,
-    staleTime: 10_000
-  })
+  return useSetupMutation('taxes', deleteTax)
 }

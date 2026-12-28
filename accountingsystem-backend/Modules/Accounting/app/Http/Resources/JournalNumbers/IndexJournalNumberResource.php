@@ -13,13 +13,13 @@ class IndexJournalNumberResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'id' =>             $this->id,
-            'name' =>           $this->name,
-            'prefix' =>         $this->prefix,
+            'id' => $this->id,
+            'name' => $this->name,
+            'prefix' => $this->prefix,
             'startingNumber' => $this->starting_number,
-            'resetInterval' =>  $this->reset_interval,
-            'status' =>         $this->status,
-            'isUsed' =>         $this->is_used,
+            'resetInterval' => $this->reset_interval,
+            'status' => $this->status,
+            'isUsed' => (bool) $this->effective_usage,
         ];
     }
 }

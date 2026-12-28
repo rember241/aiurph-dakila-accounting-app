@@ -8,10 +8,12 @@ interface CardProps {
 
 function FilterPromptCard({ mainText, subText }: CardProps) {
   return (
-    <Paper sx={{ p: 5 }}>
-      <Stack sx={{ m: 20 }} alignItems='center' justifyContent='center'>
+    <Paper sx={{ p: { xs: 4, sm: 6 } }}>
+      <Stack gap={2} sx={{ maxWidth: 520, mx: 'auto', textAlign: 'center' }} alignItems='center'>
         <Typography variant='h5'>{mainText}</Typography>
-        <Typography variant='subtitle1'>{subText}</Typography>
+        <Typography variant='body2' color='text.secondary'>
+          {subText}
+        </Typography>
       </Stack>
     </Paper>
   )

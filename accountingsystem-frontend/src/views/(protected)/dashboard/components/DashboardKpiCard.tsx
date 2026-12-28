@@ -17,7 +17,8 @@ const AppReactApexCharts = dynamic(() => import('@/libs/styles/AppReactApexChart
 export function DashboardKpiCard({ title, value, tone, caption, trend }: KpiCardData) {
   const options: ApexOptions = {
     chart: { sparkline: { enabled: true }, toolbar: { show: false } },
-    stroke: { width: 3, curve: 'smooth' },
+    stroke: { width: 3, curve: 'straight' },
+    markers: { size: trend.includes(null) ? 3 : 0 },
     fill: {
       type: 'gradient',
       gradient: { shadeIntensity: 0.18, opacityFrom: 0.26, opacityTo: 0.04, stops: [0, 100] }
@@ -44,7 +45,7 @@ export function DashboardKpiCard({ title, value, tone, caption, trend }: KpiCard
               </Typography>
             </Stack>
 
-            {trend.length > 1 && (
+            {trend.filter(value => value !== null).length > 1 && (
               <Box sx={{ flexShrink: 0, width: { xs: 70, sm: 92 } }}>
                 <AppReactApexCharts
                   type='area'

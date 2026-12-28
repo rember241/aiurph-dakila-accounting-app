@@ -2,11 +2,12 @@ import { useState } from 'react'
 
 import { Box, Button, Card, CardContent, Skeleton, Stack, Typography } from '@mui/material'
 
-import type { RankedAccount } from '../hooks/useDashboardData'
+import { formatReportMoney, ReportDecimal } from '@/features/(protected)/accounting/reports/report-money'
+import type { RankedAccount } from '../hooks/useAccountingOverview'
 
 type Props = { title: string; period: string; icon: string; rows?: RankedAccount[]; loading: boolean }
 
-const amount = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const sum = (rows: RankedAccount[]) => rows.reduce((total, row) => total.plus(row.amount), new ReportDecimal(0))
 const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 })
 
 const sliceColors = [
@@ -25,13 +26,13 @@ const sliceColors = [
 export function RankedAccounts({ title, period, icon, rows, loading }: Props) {
   const [expanded, setExpanded] = useState(false)
   const accounts = rows ?? []
-  const total = accounts.reduce((sum, row) => sum + Number(row.amount), 0)
+  const total = sum(accounts)
   const visible = accounts.slice(0, expanded ? accounts.length : 3)
 
   const slices = visible.map((row, index) => ({
     id: row.id,
     name: row.name,
-    value: Number(row.amount),
+    value: new ReportDecimal(row.amount),
     color: sliceColors[index]
   }))
 
@@ -41,7 +42,7 @@ export function RankedAccounts({ title, period, icon, rows, loading }: Props) {
     slices.push({
       id: 'other',
       name: `Other ranked accounts (${remaining.length})`,
-      value: remaining.reduce((sum, row) => sum + Number(row.amount), 0),
+      value: sum(remaining),
       color: '#8693a5'
     })
   }
@@ -52,7 +53,7 @@ export function RankedAccounts({ title, period, icon, rows, loading }: Props) {
     .map(({ value, color }) => {
       const start = stop
 
-      stop += (value / total) * 100
+      stop += value.div(total).times(100).toNumber()
 
       return `${color} ${start}% ${stop}%`
     })
@@ -117,9 +118,9 @@ export function RankedAccounts({ title, period, icon, rows, loading }: Props) {
                     {row.name}
                   </Typography>
                   <Stack alignItems='flex-end' sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                    <Typography variant='body2'>{amount.format(row.value)}</Typography>
+                    <Typography variant='body2'>{formatReportMoney(row.value)}</Typography>
                     <Typography variant='caption' color='text.secondary'>
-                      {percent.format(row.value / total)}
+                      {percent.format(row.value.div(total).toNumber())}
                     </Typography>
                   </Stack>
                 </Stack>

@@ -2,16 +2,20 @@
 
 import { useEffect, useMemo, useState } from 'react'
 
-import { Box, Button, Paper } from '@mui/material'
+import { Alert, Button, Paper } from '@mui/material'
 
 import { toast, ToastContainer } from 'react-toastify'
 
 import type { GridPaginationModel, GridSortModel } from '@mui/x-data-grid'
 
+import { useSetupReadCompanyId } from '@/features/(protected)/accounting/setup/setup-company'
+import { useCurrentTenantAccess } from '@/features/auth/access/components/CurrentTenantAccessProvider'
+import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
+
 import CustomPageHeader from '@components/app/CustomPageHeader'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
-import FilterTabs, { ACTIVE_STATUS_FILTERS } from '@components/app/FilterTabs'
-import FilterSearchField from '@components/app/FilterSearchField'
+import { ACTIVE_STATUS_FILTERS } from '@components/app/Accounting/FilterTabs'
+import StatusFilters from '@components/app/StatusFilters'
 import TransactionSeriesFilter from '@views/(protected)/accounting/setup/transaction-series/components/TransactionSeriesFilter'
 import type {
   JournalNumberColumn,
@@ -28,7 +32,7 @@ import {
 } from '@/features/(protected)/accounting/setup/transaction-series/api/transaction-series.queries'
 import getTransactionSeriesColumns from '@views/(protected)/accounting/setup/transaction-series/components/TransactionSeriesColumns'
 import CustomTable from '@components/app/CustomTable'
-import CustomDrawer from '@components/app/CustomDrawer'
+import CustomDrawer from '@components/app/Accounting/CustomDrawer'
 import TransactionSeriesForm from '@views/(protected)/accounting/setup/transaction-series/components/TransactionSeriesForm'
 import EditConfirmationModal from '@views/(protected)/accounting/setup/transaction-series/components/EditConfirmationModal'
 import DeleteConfirmationModal from '@views/(protected)/accounting/setup/transaction-series/components/DeleteConfirmationModal'
@@ -38,9 +42,22 @@ import PromptUserCard from '@components/app/Accounting/PromptUserCard'
  * Transaction series setup workspace.
  *
  * The underlying API and types still use the older "journal number" wording,
- * but this page is the shared sequence manager for accounting document series.
+ * and this page manages journal entry series only.
  */
 function TransactionSeriesPage() {
+  const companyId = useSetupReadCompanyId([APP_ABILITIES.accountingRead, APP_ABILITIES.journalRead])
+
+  if (!companyId) return <Alert severity='info'>Transaction series require access to the active company.</Alert>
+
+  return <CompanyTransactionSeriesPage key={companyId} />
+}
+
+function CompanyTransactionSeriesPage() {
+  const { can } = useCurrentTenantAccess()
+  const canCreate = can(APP_ABILITIES.accountingCreate)
+  const canEdit = can(APP_ABILITIES.accountingWrite)
+  const canDelete = can(APP_ABILITIES.accountingDelete)
+
   // Drawer state
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false)
 
@@ -77,7 +94,7 @@ function TransactionSeriesPage() {
   // Return the user to the first page in the table when searching, sorting, or filtering
   useEffect(() => {
     setPaginationModel(prev => ({ ...prev, page: 0 }))
-  }, [searchText, sortModel[0]?.sort, sortModel[0]?.field])
+  }, [searchText, status, resetInterval, sortModel])
 
   // For submitting a new journal number
   const { mutateAsync: createJournalNumber, isPending: isCreateJournalNumberPending } = useCreateJournalNumberMutation()
@@ -104,17 +121,21 @@ function TransactionSeriesPage() {
   const columns = useMemo(
     () =>
       getTransactionSeriesColumns({
-        onEdit: numberRow => {
-          setSelectedNumber(numberRow)
-          setTextFieldNumber(String(numberRow.startingNumber).padStart(4, '0'))
-          setIsDrawerOpen(true)
-        },
-        onDelete: numberRow => {
-          setSelectedNumber(numberRow)
-          setIsDeleteModalOpen(true)
-        }
+        onEdit: canEdit
+          ? numberRow => {
+              setSelectedNumber(numberRow)
+              setTextFieldNumber(String(numberRow.startingNumber).padStart(4, '0'))
+              setIsDrawerOpen(true)
+            }
+          : undefined,
+        onDelete: canDelete
+          ? numberRow => {
+              setSelectedNumber(numberRow)
+              setIsDeleteModalOpen(true)
+            }
+          : undefined
       }),
-    []
+    [canEdit, canDelete]
   )
 
   // Function to close drawer
@@ -127,6 +148,8 @@ function TransactionSeriesPage() {
 
   // Function to handle submission of a new journal number
   const handleCreate = async (newJournalNumber: JournalNumberSubmitValues) => {
+    if (!canCreate || isCreateJournalNumberPending) return
+
     await toast.promise(createJournalNumber(newJournalNumber), {
       pending: 'Creating journal number...',
       success: 'Journal number created!',
@@ -144,7 +167,7 @@ function TransactionSeriesPage() {
 
   // Function to handle editing of journal number
   const handleEdit = async (journalNumberData: JournalNumberSubmitValues) => {
-    if (selectedNumber) {
+    if (canEdit && selectedNumber && !isEditJournalNumberPending) {
       const modifiedJournalNumber: ModifiedJournalNumber = {
         id: selectedNumber.id,
         data: journalNumberData
@@ -168,7 +191,7 @@ function TransactionSeriesPage() {
 
   // Function to delete a journal number
   const handleDelete = async () => {
-    if (selectedNumber) {
+    if (canDelete && selectedNumber && !selectedNumber.isUsed && !isDeleteJournalNumberPending) {
       await toast.promise(deleteJournalNumber(selectedNumber.id), {
         pending: 'Deleting journal number...',
         success: 'Journal number deleted successfully!',
@@ -186,7 +209,14 @@ function TransactionSeriesPage() {
     }
   }
 
-  const filtersDisabled = !journalNumbers?.data?.data?.length && !areFiltersApplied
+  const filtersDisabled = journalNumbers.data?.meta.total === 0 && !areFiltersApplied && !journalNumbers.isPlaceholderData
+
+  const openCreate = () => {
+    if (!canCreate) return
+    setSelectedNumber(null)
+    setTextFieldNumber('0001')
+    setIsDrawerOpen(true)
+  }
 
   return (
     <>
@@ -196,25 +226,21 @@ function TransactionSeriesPage() {
       {/* Transaction Series Header */}
       <CustomPageHeader
         title='Transaction Series'
-        description='Configure unique prefixes and number sequences to identify journal transactions'
+        description='Manage journal entry prefixes and next numbers. Reset intervals are saved for reference only. Numbers do not reset automatically.'
       >
-        <Button
-          variant={'contained'}
-          size={'medium'}
-          onClick={() => {
-            setIsDrawerOpen(true)
-          }}
-          startIcon={<i className={'bx-plus'} />}
-        >
-          New Journal Number
-        </Button>
+        {canCreate && (
+          <Button variant='contained' onClick={openCreate} startIcon={<i className='bx-plus' aria-hidden />}>
+            New Journal Number
+          </Button>
+        )}
       </CustomPageHeader>
 
       {/* Create/Edit Drawer */}
       <CustomDrawer
         width={465}
         title={selectedNumber ? 'Edit Journal Number' : 'Create New Journal Number'}
-        open={isDrawerOpen}
+        open={isDrawerOpen && (selectedNumber ? canEdit : canCreate)}
+        showCloseButton={!isCreateJournalNumberPending && !isEditJournalNumberPending}
         subtitle={selectedNumber ? 'Modify the details of this journal number' : 'Configure a new journal number'}
         onClose={handleClose}
       >
@@ -233,59 +259,58 @@ function TransactionSeriesPage() {
         />
       </CustomDrawer>
 
-      <Paper sx={{ mb: 5, pt: 2 }}>
-        <FilterTabs
-          label='Transaction series status'
-          value={status}
-          onChange={setStatus}
-          options={ACTIVE_STATUS_FILTERS}
-          disabled={filtersDisabled}
-        />
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'minmax(0, 1fr) minmax(160px, 220px)' },
-            gap: 3,
-            p: { xs: 3, sm: 5 }
-          }}
-        >
-          <FilterSearchField
-            label='Search transaction series'
-            placeholder='Series name or prefix'
-            disabled={filtersDisabled}
-            value={searchText}
-            onChange={setSearchText}
-          />
-          <TransactionSeriesFilter
-            disabled={filtersDisabled}
-            setResetInterval={setResetInterval}
-          />
-        </Box>
-      </Paper>
+      <StatusFilters
+        mb={4}
+        label='Transaction series status'
+        value={status}
+        onChange={setStatus}
+        options={ACTIVE_STATUS_FILTERS}
+        disabled={filtersDisabled}
+        search={{
+          label: 'Search transaction series',
+          placeholder: 'Series name or prefix',
+          value: searchText,
+          onChange: setSearchText
+        }}
+        onReset={
+          searchText || status || resetInterval
+            ? () => {
+                setSearchText('')
+                setStatus('')
+                setResetInterval('')
+              }
+            : undefined
+        }
+      >
+        <TransactionSeriesFilter disabled={filtersDisabled} value={resetInterval} setResetInterval={setResetInterval} />
+      </StatusFilters>
 
-      {journalNumbers?.data?.data?.length === 0 && !areFiltersApplied ? (
+      {journalNumbers.isError ? (
+        <Alert severity='error' action={<Button onClick={() => void journalNumbers.refetch()}>Retry</Button>}>
+          Unable to load transaction series.
+        </Alert>
+      ) : canCreate && filtersDisabled ? (
         <PromptUserCard
           icon='bx-hash'
           mainText='No journal numbers found'
           subText='Create a journal number to start identifying transactions.'
           buttonText='Create Journal Number'
-          buttonAction={() => {
-            setIsDrawerOpen(true)
-          }}
+          buttonAction={openCreate}
         />
       ) : (
         <>
           {/* Table Section */}
           <Paper>
             <CustomTable
+              aria-label='Transaction series'
               columns={columns}
               sortingMode='server'
               sortModel={sortModel}
               paginationMode='server'
               onSortModelChange={setSortModel}
               paginationModel={paginationModel}
-              loading={journalNumbers.isFetching}
-              rows={journalNumbers?.data?.data ?? []}
+              loading={journalNumbers.isFetching || searchText !== debouncedSearchText}
+              rows={journalNumbers.isPlaceholderData || searchText !== debouncedSearchText ? [] : (journalNumbers.data?.data ?? [])}
               onPaginationModelChange={setPaginationModel}
               rowCount={journalNumbers?.data?.meta.total ?? 0}
             />
@@ -295,7 +320,7 @@ function TransactionSeriesPage() {
 
       {/* Edit Confirmation Modal */}
       <EditConfirmationModal
-        open={isEditModalOpen}
+        open={canEdit && isEditModalOpen}
         onClose={() => setIsEditModalOpen(false)}
         onCancel={() => {
           setModifiedData(null)
@@ -309,8 +334,12 @@ function TransactionSeriesPage() {
 
       {/* Delete Confirmation Modal */}
       <DeleteConfirmationModal
-        open={isDeleteModalOpen}
-        onClose={() => setIsDeleteModalOpen(false)}
+        open={canDelete && isDeleteModalOpen}
+        onClose={() => {
+          if (isDeleteJournalNumberPending) return
+          setIsDeleteModalOpen(false)
+          setSelectedNumber(null)
+        }}
         journalNumber={selectedNumber}
         isDeleting={isDeleteJournalNumberPending}
         onCancel={() => {
