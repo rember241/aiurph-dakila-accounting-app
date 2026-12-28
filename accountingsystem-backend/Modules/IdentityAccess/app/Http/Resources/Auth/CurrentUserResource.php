@@ -21,6 +21,7 @@ final class CurrentUserResource extends JsonResource
             'id' => (string) $user->getKey(),
             'name' => $user->name,
             'email' => $user->email,
+            'theme_mode' => in_array($user->theme_mode, ['light', 'dark'], true) ? $user->theme_mode : 'system',
             'avatar_url' => $this->resource['avatar_url'],
             'company' => $company === null ? null : [
                 'id' => (string) $company->getKey(),

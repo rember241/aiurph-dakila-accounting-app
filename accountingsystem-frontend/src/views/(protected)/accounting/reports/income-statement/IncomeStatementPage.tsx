@@ -334,7 +334,7 @@ function IncomeStatement({ companyId, companyName, accountsData }: ReportProps) 
             documentTitle={title}
             subtitle={dateText}
           >
-            <CurrencyReview message={report.currencyReview} />
+            <CurrencyReview message={report.currencyReview} code={report.currencyCode} />
             <IncomeStatementReportBody
               data={reportData}
               isLoading={false}

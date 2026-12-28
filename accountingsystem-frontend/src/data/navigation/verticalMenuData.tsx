@@ -31,6 +31,12 @@ const verticalMenuData = () => [
         requiredAbilities: [APP_ABILITIES.accountingRead]
       },
       {
+        label: 'Ledger currency',
+        href: '/accounting/setup/ledger-currency',
+        icon: 'bx-coin-stack',
+        requiredAbilities: [APP_ABILITIES.accountingRead]
+      },
+      {
         label: 'Accounting Periods',
         href: '/accounting/setup/periods',
         icon: 'bx-calendar',

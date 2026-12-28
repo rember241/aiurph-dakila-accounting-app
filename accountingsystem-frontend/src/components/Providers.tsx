@@ -9,6 +9,8 @@ import type { SessionWindow } from '@/features/auth/model/session-status'
 import SessionStatusNotice from '@/features/auth/components/SessionStatusNotice'
 import CurrentTenantAccessProvider from '@/features/auth/access/components/CurrentTenantAccessProvider'
 import { createEmptyCurrentTenantAccessState } from '@/features/auth/access/model/access.schema'
+import { AppearanceProvider } from '@/features/appearance/AppearanceProvider'
+import { getServerAuthenticatedUser } from '@/lib/server-session'
 
 // Util Imports
 import { getMode, getSettingsFromCookie, getSystemMode } from '@core/utils/serverHelpers'
@@ -41,14 +43,17 @@ const Providers = async (props: Props) => {
   const mode = await getMode()
   const settingsCookie = await getSettingsFromCookie()
   const systemMode = await getSystemMode()
+  const user = await getServerAuthenticatedUser()
 
   return (
     <VerticalNavProvider>
       <SettingsProvider settingsCookie={settingsCookie} mode={mode}>
         <ThemeProvider direction={direction} systemMode={systemMode}>
           {sessionWindow !== undefined && <SessionStatusNotice initialSessionWindow={sessionWindow} />}
-          {withTenantAccess ? (
-            <CurrentTenantAccessProvider initialState={initialTenantAccess}>{children}</CurrentTenantAccessProvider>
+          {withTenantAccess && user ? (
+            <AppearanceProvider actorId={user.id}>
+              <CurrentTenantAccessProvider initialState={initialTenantAccess}>{children}</CurrentTenantAccessProvider>
+            </AppearanceProvider>
           ) : (
             children
           )}

@@ -11,6 +11,19 @@ import { generateIncomeStatement, downloadIncomeStatement } from './income-state
 import { fetchTrialBalance, downloadTrialBalance } from './trial-balance/api/trial-balance.api'
 import { downloadFundActivity, fetchFundSourceActivity } from '../setup/fund-sources/api/fund-sources.api'
 import { formatReportMoney } from './report-money'
+import { reportCurrency, unconfirmedCurrency } from './report-version'
+
+test('only a complete, consistent PHP declaration establishes the report currency', () => {
+  const status = { 'x-report-currency-status': 'confirmed' }
+  const code = { 'x-report-currency-code': 'PHP' }
+
+  assert.deepEqual(reportCurrency({ ...status, ...code }), { currencyCode: 'PHP', currencyReview: undefined })
+
+  for (const headers of [{}, status, code, { ...status, 'x-report-currency-code': 'USD' },
+    { ...status, ...code, 'x-report-currency-review': 'Review' }, { ...code, 'x-report-currency-status': 'unconfirmed' }]) {
+    assert.deepEqual(reportCurrency(headers), { currencyCode: null, currencyReview: unconfirmedCurrency })
+  }
+})
 
 test('fund activity keeps the final cent and verifies the account export across drill-down pages', async t => {
   const original = laravelBrowserClient.defaults.adapter

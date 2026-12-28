@@ -102,9 +102,9 @@ export async function fetchFundSourceActivity(
     setupRequest(companyId, signal)
   )
 
-  const { data, version, currencyReview } = versioned(response)
+  const { data, ...snapshot } = versioned(response)
 
-  return { ...readFundActivity(data, fundSourceId, query), version, currencyReview }
+  return { ...readFundActivity(data, fundSourceId, query), ...snapshot }
 }
 
 export async function downloadFundActivity(

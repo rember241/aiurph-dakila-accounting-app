@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 
 import { useRouter } from 'next/navigation'
@@ -25,6 +25,10 @@ import PageTitle from '@components/app/PageTitle'
 import Logo from '@components/layout/shared/Logo'
 import CustomAutocomplete from '@core/components/mui/Autocomplete'
 import CustomTextField from '@core/components/mui/TextField'
+import LedgerCurrencyChoice, {
+  createCompanyLabel,
+  initialCurrencyChoice
+} from '@views/onboarding/company/components/LedgerCurrencyChoice'
 import OnboardingWizardStepper from '@views/onboarding/company/components/OnboardingWizardStepper'
 
 import AppReactDatepicker from '@/libs/styles/AppReactDatepicker'
@@ -77,7 +81,8 @@ const FIELD_ERROR_MAP: Record<keyof CompanyOnboardingFormValues, string[]> = {
   fiscalYearName: ['fiscalYearName', 'fiscal_year.name'],
   fiscalYearStartDate: ['fiscalYearStartDate', 'fiscal_year.start_date'],
   fiscalYearEndDate: ['fiscalYearEndDate', 'fiscal_year.end_date'],
-  accountsSetupMode: ['accountsSetupMode', 'accounts_setup.mode']
+  accountsSetupMode: ['accountsSetupMode', 'accounts_setup.mode'],
+  ledgerCurrency: ['ledgerCurrency', 'ledger_currency']
 }
 
 const KNOWN_ONBOARDING_ERROR_KEYS = new Set(Object.values(FIELD_ERROR_MAP).flat())
@@ -176,18 +181,20 @@ const baseDefaults: CompanyOnboardingFormValues = {
   fiscalYearName: `Fiscal Year ${new Date().getFullYear()}`,
   fiscalYearStartDate: defaultFiscalYearStartDate,
   fiscalYearEndDate: buildFiscalYearEndDate(defaultFiscalYearStartDate),
-  accountsSetupMode: 'generated'
+  accountsSetupMode: 'generated',
+  ledgerCurrency: initialCurrencyChoice
 }
 
-function CompanyOnboardingPage() {
+function CompanyOnboardingPage({ actorId }: { actorId: number }) {
   const router = useRouter()
   const meQuery = useMeQuery()
   const logoutMutation = useLogoutMutation()
-  const onboardingMutation = useCompleteCompanyOnboardingMutation()
+  const onboardingMutation = useCompleteCompanyOnboardingMutation(actorId)
 
   const [detectedTimezone, setDetectedTimezone] = useState('UTC')
   const [formStatus, setFormStatus] = useState<FormStatus>(null)
   const [activeStep, setActiveStep] = useState(0)
+  const reviewHeading = useRef<HTMLHeadingElement>(null)
 
   const [createdSetup, setCreatedSetup] = useState<
     Awaited<ReturnType<typeof onboardingMutation.mutateAsync>>['data'] | null
@@ -205,7 +212,7 @@ function CompanyOnboardingPage() {
     clearErrors,
     trigger,
     watch,
-    formState: { errors, isDirty }
+    formState: { errors, isDirty, isSubmitting }
   } = useForm<CompanyOnboardingFormValues>({
     resolver: zodResolver(companyOnboardingFormSchema),
     defaultValues: baseDefaults,
@@ -223,6 +230,7 @@ function CompanyOnboardingPage() {
   const fiscalYearStartDate = watch('fiscalYearStartDate')
   const fiscalYearEndDate = watch('fiscalYearEndDate')
   const accountsSetupMode = watch('accountsSetupMode')
+  const ledgerCurrency = watch('ledgerCurrency')
 
   const ownerName = meQuery.data?.user?.name ?? 'Your account'
   const ownerEmail = meQuery.data?.user?.email ?? 'Current signed-in account'
@@ -234,7 +242,7 @@ function CompanyOnboardingPage() {
   const progressValue = ((activeStep + 1) / companyOnboardingSteps.length) * 100
   const nextStep = activeStep < companyOnboardingSteps.length - 1 ? companyOnboardingSteps[activeStep + 1] : null
   const canStartOver = !hasCompletedSetup && (isDirty || activeStep > 0)
-  const isInteractionLocked = onboardingMutation.isPending || logoutMutation.isPending || isLaunchingWorkspace
+  const isInteractionLocked = isSubmitting || onboardingMutation.isPending || logoutMutation.isPending || isLaunchingWorkspace
   const isFormLocked = isInteractionLocked || hasCompletedSetup
 
   const accountsSetupSummary = createdSetup?.accounts_setup ?? {
@@ -244,6 +252,10 @@ function CompanyOnboardingPage() {
 
   const createdCompany = createdSetup?.tenant ?? null
   const createdRootOrgUnit = createdSetup?.organization.root_org_unit ?? null
+
+  useEffect(() => {
+    if (isReviewStep) reviewHeading.current?.focus()
+  }, [isReviewStep])
 
   useEffect(() => {
     const timezone = resolveLocalTimezone()
@@ -363,21 +375,11 @@ function CompanyOnboardingPage() {
     setActiveStep(prev => Math.min(prev + 1, companyOnboardingSteps.length - 1))
   }
 
-  const handleFormSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    if (hasCompletedSetup) {
-      event.preventDefault()
+  const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
 
-      return
-    }
-
-    if (!isReviewStep) {
-      event.preventDefault()
-      await handleNextStep()
-
-      return
-    }
-
-    await onSubmit(event)
+    // Enter can advance a step, but only activating the labeled review button can declare a currency.
+    if (!isFormLocked && !isReviewStep) void handleNextStep()
   }
 
   const onSubmit = handleSubmit(async values => {
@@ -609,6 +611,7 @@ function CompanyOnboardingPage() {
 
               {formStatus ? (
                 <Paper
+                  role={formStatus.type === 'error' ? 'alert' : 'status'}
                   variant='outlined'
                   sx={{
                     p: 2,
@@ -1027,7 +1030,7 @@ function CompanyOnboardingPage() {
                 <Paper variant='outlined' sx={{ p: { xs: 3, md: 3.5 }, bgcolor: 'action.hover' }}>
                   <Stack spacing={3}>
                     <Stack spacing={1}>
-                      <Typography variant='body1' fontWeight={600}>
+                      <Typography component='h3' ref={reviewHeading} tabIndex={-1} variant='body1' fontWeight={600}>
                         Review your setup
                       </Typography>
                     </Stack>
@@ -1110,7 +1113,7 @@ function CompanyOnboardingPage() {
                           <Typography variant='caption' color='text.secondary'>
                             {accountsSetupSummary.mode === 'generated'
                               ? `${accountsSetupSummary.created_count} starter accounts will be ready on launch.`
-                              : 'Starter accounts will be ready on launch.'}
+                              : 'No starter accounts will be created.'}
                           </Typography>
                         </Stack>
                       </Grid>
@@ -1146,10 +1149,27 @@ function CompanyOnboardingPage() {
 
                     <Divider />
 
+                    {hasCompletedSetup ? (
+                      <Typography>Ledger currency selection: {ledgerCurrency === 'PHP' ? 'Philippine peso (PHP)' : 'Unconfirmed'}</Typography>
+                    ) : (
+                      <Controller
+                        name='ledgerCurrency'
+                        control={control}
+                        render={({ field, fieldState }) => (
+                          <LedgerCurrencyChoice
+                            value={field.value}
+                            onChange={field.onChange}
+                            disabled={isFormLocked}
+                            error={fieldState.error?.message}
+                          />
+                        )}
+                      />
+                    )}
+
                     <Typography variant='body2' color='text.secondary'>
                       {hasCompletedSetup
                         ? `${createdCompany?.name ?? companyName ?? 'Your company'} is ready. Launch the ERP to continue into your company dashboard.`
-                        : `When you create the company, we'll set up your profile, ${createRootOrgUnit ? 'your first company structure unit, ' : ''}first fiscal year, and ${getAccountsSetupModeDescription(accountsSetupMode).toLowerCase()}`}
+                        : 'Confirming PHP applies to the entire ledger. Corrections require a separate review.'}
                     </Typography>
                   </Stack>
                 </Paper>
@@ -1188,8 +1208,16 @@ function CompanyOnboardingPage() {
                         Launch ERP
                       </Button>
                     ) : isReviewStep ? (
-                      <Button type='submit' variant='contained' loading={onboardingMutation.isPending}>
-                        Create company
+                      <Button
+                        key='create-company'
+                        type='button'
+                        onClick={() => void onSubmit()}
+                        variant='contained'
+                        disabled={isInteractionLocked}
+                        loading={onboardingMutation.isPending}
+                        sx={{ minHeight: 44 }}
+                      >
+                        {createCompanyLabel(ledgerCurrency)}
                       </Button>
                     ) : (
                       <Button type='button' variant='contained' disabled={isInteractionLocked} onClick={handleNextStep}>

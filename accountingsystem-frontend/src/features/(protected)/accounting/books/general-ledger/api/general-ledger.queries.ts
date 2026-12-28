@@ -51,6 +51,6 @@ export function useGeneralLedgerAccountsQuery(companyId: string, all: AccountGro
       throw new Error('Incomplete general ledger')
     }
 
-    return { options, rows, partial: isPartialStatement(accountIds, all), currencyReview: snapshot?.currencyReview }
+    return { options, rows, partial: isPartialStatement(accountIds, all), currencyReview: snapshot?.currencyReview, currencyCode: snapshot?.currencyCode }
   })
 }

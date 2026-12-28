@@ -37,6 +37,10 @@ Use the existing local Satoshi sans serif and system fallbacks. Headings H1–H6
 
 ## 4. Components and states
 
+**Profile settings** opens from the account menu. Keep identity read-only and group Light, Dark and System as labeled radios. The toolbar shortcut reflects the saved choice. Keep the workspace theme stable on a failed save and focus the error for retry.
+
+**Ledger currency** belongs in Accounting Setup. Show PHP (₱) for confirmed books, one clear qualification for unconfirmed reports and a distinct unavailable state if the lookup fails. Owners can follow a review link from read-only screens. Keep journal editors free of links that discard drafts. Keep denomination outside numeric cells; preserve the same company, dates, currency and full applied scope on white paper.
+
 **Company Settings** lives under Administration. Show the current company name, display name, email, phone, address and read-only time zone. Use visible labels and the existing MUI field styles. Keep the form in one column on phones. Show Save changes and Cancel only for owners. Explain read-only access, preserve input on recoverable errors, and require a reload when another edit has superseded the form. Announce validation and save results to keyboard and screen-reader users.
 
 - Use contained buttons for the primary command, outlines for secondary actions and compact Boxicons with descriptive names and focusable tooltips in registers. Keep hover, focus, busy and disabled states distinct. Reuse MUI's transitions.

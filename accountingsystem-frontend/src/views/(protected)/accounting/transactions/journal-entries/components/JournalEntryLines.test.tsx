@@ -18,7 +18,7 @@ function render(amount: number, journalItems: JournalItem[]) {
   assert.ok(footer)
   assert.match(html, /aria-label="Journal lines"/)
 
-  assert.match(html, /Amounts are in ledger units. Currency is unverified/)
+  assert.match(html, /Ledger units · Currency status unavailable/)
   assert.doesNotMatch(html, /₱/)
 
   const totals = Array.from(footer.matchAll(/>([\d,]+\.\d{2})<\/td>/g), match => match[1])

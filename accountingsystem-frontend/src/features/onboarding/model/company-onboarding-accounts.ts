@@ -22,7 +22,7 @@ export const STARTER_ACCOUNTS_PREVIEW_GROUPS = [
 export const STARTER_ACCOUNTS_PREVIEW_COUNT = 101
 
 export function getAccountsSetupModeLabel(mode: 'generated' | 'empty') {
-  return mode === 'generated' ? 'Starter chart of accounts' : 'Starter chart setup'
+  return mode === 'generated' ? 'Starter chart of accounts' : 'Empty chart of accounts'
 }
 
 export function getAccountsSetupModeDescription(mode: 'generated' | 'empty') {

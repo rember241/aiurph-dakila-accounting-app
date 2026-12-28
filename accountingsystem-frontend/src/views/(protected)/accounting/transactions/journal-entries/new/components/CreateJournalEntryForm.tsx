@@ -41,7 +41,8 @@ import { CreateJournalEntrySchema } from '@/features/(protected)/accounting/tran
 
 import { useCurrentTenantAccess } from '@/features/auth/access/components/CurrentTenantAccessProvider'
 import JournalItemRow from '../../components/JournalItemRow'
-import { currencyFormatter, journalUnits } from '@/utils/journal-entries/currencyFormatter'
+import { currencyFormatter } from '@/utils/journal-entries/currencyFormatter'
+import { LedgerUnits } from '@components/app/Accounting/LedgerUnits'
 
 import CustomModal from '@components/app/CustomModal'
 import type { JournalNumberColumn } from '@/features/(protected)/accounting/setup/transaction-series/model/transaction-series.types'
@@ -339,7 +340,7 @@ function CreateJournalEntryForm({
         </Paper>
 
         <Stack spacing={2} alignItems='stretch' justifyContent='flex-start'>
-          <Typography variant='body2'>{journalUnits}</Typography>
+          <Typography variant='body2'><LedgerUnits editing /></Typography>
           {entry.type === 'closing' && (
             <Alert severity='info'>Close this fund’s earnings using revenue, expense and equity accounts only.</Alert>
           )}

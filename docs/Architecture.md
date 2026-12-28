@@ -26,6 +26,20 @@ The starter chart creates accounts without assigning posting or receipt accounts
 
 The `org_units` table supports optional head-office creation during onboarding and existing role assignments. The user and membership tables support session status, role suspension and company access. Free filters disabled grants from both role responses and authorization. Role edits retain archived grants from storage subject to access-level limits. Global scope alone grants no actions. Historical migration filenames remain stable so an upgrade does not rerun a previously applied migration.
 
+## Ledger currency
+
+Free supports one denomination per company. New setup offers Philippine peso (PHP) by default; only an explicit declaration confirms it. The absence of a declaration means unconfirmed, including for older clients. A personal display preference, location or time zone cannot establish the currency of a journal.
+
+For existing books, the current owner must review the company and journal history and attest that opening balances, historical activity and comparisons are all PHP. Require qualified accounting review for historical activity. Leave uncertain or mixed books unconfirmed. Confirmation is a single audited declaration covering the books; it never converts, rounds or rewrites entries. A correction requires separate review. Report snapshots bind that declaration to the submitted data. Missing currency evidence cannot establish reconciliation.
+
+`GET /api/v1/accounting/ledger-currency` accepts accounting or journal readers. Only accounting readers can see activity; `?summary=1` omits it for everyone. `PATCH` requires the active owner, accounting read access, company and actor assertions, and the `X-Ledger-Version` reviewed by that owner. Confirmation locks the reviewed data and checks it again. The `ledger_currencies` row and matching audit commit together. An identical retry returns the declaration. Missing, ambiguous or inconsistent audit evidence leaves reports unconfirmed. New company setup sends `ledger_currency: "PHP"` with `X-Actor-ID` within its existing transaction, or leaves the declaration absent.
+
+Versioned reports require both `X-Report-Currency-Status: confirmed` and `X-Report-Currency-Code: PHP` with no contradictory review notice. Cash flow also requires both applicable periods to reconcile. Currency confirmation invalidates previous versions. General ledger printing covers the balances of all applied accounts, independent of screen pagination.
+
+## Personal appearance
+
+`/api/me` returns `theme_mode` from the authenticated user, defaulting to `system`. `PATCH /api/v1/me/appearance` accepts only `theme_mode` (`light`, `dark`, `system`), requires the matching `X-Actor-ID` and updates only that active user. The login response and company permissions are unchanged. The initial theme comes from the server session; MUI tracks the OS in System mode. Browser layout settings do not override account appearance.
+
 ## Posting and concurrency
 
 - `AccountingBoundary` binds the authenticated actor and company before requests run. Browser requests assert that context with `X-Browser-Session`, `X-Actor-ID` and `X-Company-ID`. A mismatch blocks the workspace until reload. The server derives authority from the authenticated session and current membership.

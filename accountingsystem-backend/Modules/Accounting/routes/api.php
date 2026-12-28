@@ -13,6 +13,7 @@ use Modules\Accounting\Http\Controllers\Api\GeneralLedger\GeneralLedgerControlle
 use Modules\Accounting\Http\Controllers\Api\IncomeStatement\IncomeStatementController;
 use Modules\Accounting\Http\Controllers\Api\JournalEntries\JournalEntryController;
 use Modules\Accounting\Http\Controllers\Api\JournalEntries\JournalNumberController;
+use Modules\Accounting\Http\Controllers\Api\LedgerCurrencyController;
 use Modules\Accounting\Http\Controllers\Api\PeriodManagement\AccountingPeriodController;
 use Modules\Accounting\Http\Controllers\Api\PeriodManagement\FiscalYearController;
 use Modules\Accounting\Http\Controllers\Api\Taxes\TaxController;
@@ -39,6 +40,11 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
     Route::middleware(['company.context', 'company.access'])->group(function () {
         // Company-scoped accounting setup and ledgers. These endpoints assume
         // `company.context` already resolved the single company for the user.
+        Route::get('accounting/ledger-currency', [LedgerCurrencyController::class, 'show'])
+            ->middleware(['company.ability:accounting.read,journal.read', FinancialReadSnapshot::class]);
+        Route::patch('accounting/ledger-currency', [LedgerCurrencyController::class, 'confirm'])
+            ->middleware('company.ability:accounting.read');
+
         Route::get('accounts/code-preview', [ChartOfAccountsController::class, 'previewCode'])->middleware('company.ability:accounting.create');
         Route::get('accounts/stats', [ChartOfAccountsController::class, 'stats'])->middleware('company.ability:accounting.read');
         Route::get('accounts', [ChartOfAccountsController::class, 'index'])->middleware('company.ability:accounting.read,journal.read');

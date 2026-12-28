@@ -45,7 +45,11 @@ export const onboardingStatusSchema = z.object({
 
 export const authUserSchema = authUserBaseSchema
 
+export const themeModeSchema = z.enum(['light', 'dark', 'system'])
+
 export const authMeUserSchema = authUserBaseSchema.extend({
+  // A missing or obsolete display preference must not break session recovery.
+  theme_mode: themeModeSchema.catch('system').nullish(),
   company: authCompanySchema.nullable().optional(),
   onboarding: onboardingStatusSchema
 })

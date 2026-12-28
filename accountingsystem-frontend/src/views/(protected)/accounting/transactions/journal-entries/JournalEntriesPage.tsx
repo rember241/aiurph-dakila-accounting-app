@@ -9,6 +9,7 @@ import { Alert, Button, Checkbox, FormControlLabel, Typography } from '@mui/mate
 import { ToastContainer } from 'react-toastify'
 
 import CustomPageHeader from '@components/app/CustomPageHeader'
+import { LedgerUnits } from '@components/app/Accounting/LedgerUnits'
 import FilterPromptCard from '@components/app/Accounting/FilterPromptCard'
 import StatusFilters from '@components/app/StatusFilters'
 import ServerRegister, { useRegisterOrder } from '@components/app/ServerRegister'
@@ -103,7 +104,7 @@ function JournalRegister() {
   return (
     <>
       <ToastContainer stacked autoClose={3500} position='top-center' />
-      <CustomPageHeader title='Journal Entries' description='Amounts are in ledger units. Currency is unverified.'>
+      <CustomPageHeader title='Journal Entries' description={<LedgerUnits />}>
         {rights.create && (
           <Button variant='contained' component={Link} href={`${register}/new`} startIcon={<i className='bx-plus' />}>
             New Entry

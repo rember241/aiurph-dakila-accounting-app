@@ -58,7 +58,8 @@ export const companyOnboardingFormSchema = z
     fiscalYearName: z.string().trim().min(1, 'Fiscal year name is required.').max(100, 'Maximum 100 characters.'),
     fiscalYearStartDate: z.string().date('Start date must be a valid date.'),
     fiscalYearEndDate: z.string().date('End date must be a valid date.'),
-    accountsSetupMode: z.enum(['generated', 'empty'])
+    accountsSetupMode: z.enum(['generated', 'empty']),
+    ledgerCurrency: z.literal('PHP').nullish()
   })
   .refine(
     data => {

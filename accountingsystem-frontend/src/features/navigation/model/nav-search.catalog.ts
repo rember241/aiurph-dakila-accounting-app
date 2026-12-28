@@ -55,6 +55,16 @@ export const NAV_SEARCH_CATALOG: NavSearchEntry[] = [
     requiredAbilities: [APP_ABILITIES.accountingRead]
   },
   {
+    id: 'accounting-ledger-currency',
+    label: 'Ledger currency',
+    description: 'Review the company’s ledger currency and confirmation status.',
+    href: '/accounting/setup/ledger-currency',
+    icon: 'bx-coin-stack',
+    section: 'Accounting',
+    keywords: ['philippine peso', 'PHP', '₱', 'accounting setup', 'unconfirmed'],
+    requiredAbilities: [APP_ABILITIES.accountingRead]
+  },
+  {
     id: 'accounting-transaction-series',
     label: 'Transaction Series',
     description: 'Define journal number series for each transaction type to control document numbering.',

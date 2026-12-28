@@ -1,6 +1,9 @@
+import { isAxiosError } from 'axios'
+
 import { laravelBrowserClient } from '@/lib/axios/auth/laravel-browser-client'
 
 import {
+  companyOnboardingApiErrorSchema,
   companyOnboardingFormSchema,
   companyOnboardingResponseSchema
 } from '@/features/onboarding/model/company-onboarding.schema'
@@ -22,7 +25,7 @@ export class CompanyOnboardingApiError extends Error {
   }
 }
 
-export async function completeCompanyOnboarding(input: unknown): Promise<CompanyOnboardingResponse> {
+export async function completeCompanyOnboarding(input: unknown, actorId: number): Promise<CompanyOnboardingResponse> {
   const payload = companyOnboardingFormSchema.parse(input)
 
   // The Laravel backend (CompanySetupRequest) expects a nested payload keyed by
@@ -31,6 +34,7 @@ export async function completeCompanyOnboarding(input: unknown): Promise<Company
   // flat payload directly results in a 422 because `company`, `fiscal_year`,
   // and `accounts_setup` are all marked `required|array` server-side.
   const body = {
+    ledger_currency: payload.ledgerCurrency,
     company: {
       name: payload.companyName,
 
@@ -53,7 +57,25 @@ export async function completeCompanyOnboarding(input: unknown): Promise<Company
     }
   }
 
-  const res = await laravelBrowserClient.post('/api/v1/me/onboarding/company-setup', body)
+  try {
+    const res = await laravelBrowserClient.post('/api/v1/me/onboarding/company-setup', body, {
+      headers: { 'X-Actor-ID': String(actorId) }
+    })
 
-  return companyOnboardingResponseSchema.parse(res.data)
+    return companyOnboardingResponseSchema.parse(res.data)
+  } catch (error) {
+    if (isAxiosError(error) && error.response?.status === 409) {
+      throw new Error('Your session changed. Reload and check the signed-in account before creating a company.')
+    }
+
+    if (isAxiosError(error) && error.response?.status === 422) {
+      const result = companyOnboardingApiErrorSchema.safeParse(error.response.data)
+
+      if (result.success) {
+        throw new CompanyOnboardingApiError(result.data.message || 'Check your company setup.', 422, result.data.errors)
+      }
+    }
+
+    throw error
+  }
 }

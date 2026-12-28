@@ -85,9 +85,37 @@ final class ReportExportSnapshotTest extends TestCase
 
     public function test_exports_use_submitted_amounts_scope_cutoff_and_safe_labels(): void
     {
+        $this->checkExports(false);
+    }
+
+    public function test_confirmation_changes_versions_and_labels_without_changing_amounts(): void
+    {
+        $versions = [];
+        foreach ($this->reports() as $name => $filters) {
+            $versions[$name] = $this->getJson("/api/v1/$name?".http_build_query($filters))
+                ->assertOk()->assertHeader('X-Report-Currency-Status', 'unconfirmed')->headers->get('X-Report-Version');
+        }
+        $url = '/api/v1/accounting/ledger-currency';
+        $review = $this->getJson($url)->assertOk()->json('data.version');
+        $this->patchJson($url, ['code' => 'PHP', 'confirmed' => true, 'qualified_review' => true], [
+            'X-Ledger-Version' => $review, 'X-Actor-ID' => (string) $this->company->owner_user_id,
+        ])->assertOk();
+        foreach ($this->reports() as $name => $filters) {
+            $this->get("/api/v1/$name/download?".http_build_query($filters + ['fileType' => 'csv']),
+                ['X-Report-Version' => $versions[$name]])->assertConflict()->assertHeaderMissing('Content-Disposition');
+        }
+        $this->checkExports(true);
+    }
+
+    private function checkExports(bool $confirmed): void
+    {
         foreach ($this->reports() as $name => $filters) {
             $url = "/api/v1/$name";
             $generated = $this->getJson($url.'?'.http_build_query($filters))->assertOk();
+            if ($confirmed) {
+                $generated->assertHeader('X-Report-Currency-Status', 'confirmed')
+                    ->assertHeader('X-Report-Currency-Code', 'PHP')->assertHeaderMissing('X-Report-Currency-Review');
+            }
             $version = $generated->headers->get('X-Report-Version');
             $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $version);
             $this->getJson($url.'?'.http_build_query($filters))->assertHeader('X-Report-Version', $version);
@@ -125,7 +153,10 @@ final class ReportExportSnapshotTest extends TestCase
                     }
                 }
                 $this->assertStringContainsString($amount, $text);
-                $this->assertStringContainsString($generated->headers->get('X-Report-Currency-Review'), preg_replace('/\s+/', ' ', $text));
+                $this->assertStringContainsString($confirmed ? 'Amounts in PHP' : $generated->headers->get('X-Report-Currency-Review'), preg_replace('/\s+/', ' ', $text));
+                if ($confirmed) {
+                    $this->assertStringNotContainsString('ledger units', $text);
+                }
                 $this->assertStringNotContainsString('99.99', $text);
                 $this->assertMatchesRegularExpression('/2026-02-28|Feb(?:ruary)? 28, 2026/', $text);
                 if ($name !== 'trial-balance') {
@@ -177,7 +208,9 @@ final class ReportExportSnapshotTest extends TestCase
         Sanctum::actingAs($user, [], 'sanctum');
         $this->withHeaders(['X-Company-ID' => $other->id]);
         $this->getJson("$url?date=2026-02-28")->assertOk()->assertExactJson([])
-            ->assertHeader('X-Report-Currency-Review', 'Ledger currency is unverified. Amounts are in ledger units without conversion.');
+            ->assertHeader('X-Report-Currency-Status', 'unconfirmed')
+            ->assertHeaderMissing('X-Report-Currency-Code')
+            ->assertHeader('X-Report-Currency-Review', 'Currency has not been confirmed. Amounts are shown in ledger units without conversion.');
         $this->getJson("$url?$date")->assertOk()->assertExactJson([]);
         $this->get("$url/download?$date&fileType=csv", ['X-Report-Version' => $version])->assertConflict();
         $this->get("$url/download?$date&fileType=csv")->assertOk()->assertDownload();

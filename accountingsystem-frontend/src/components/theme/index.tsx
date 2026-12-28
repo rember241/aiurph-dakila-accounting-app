@@ -21,9 +21,6 @@ import type { ChildrenType, Direction, SystemMode } from '@core/types'
 // Component Imports
 import ModeChanger from './ModeChanger'
 
-// Config Imports
-import themeConfig from '@configs/themeConfig'
-
 // Hook Imports
 import { useSettings } from '@core/hooks/useSettings'
 
@@ -43,19 +40,10 @@ const CustomThemeProvider = (props: Props) => {
   const { settings } = useSettings()
   const isDark = useMedia('(prefers-color-scheme: dark)', systemMode === 'dark')
 
-  // Vars
-  const isServer = typeof window === 'undefined'
-  let currentMode: SystemMode
-
-  if (isServer) {
-    currentMode = systemMode
-  } else {
-    if (settings.mode === 'system') {
-      currentMode = isDark ? 'dark' : 'light'
-    } else {
-      currentMode = settings.mode as SystemMode
-    }
-  }
+  // useMedia uses the server hint during hydration; explicit choices never
+  // change when the OS switches its preference.
+  const deviceMode = isDark ? 'dark' : 'light'
+  const currentMode = settings.mode === 'system' ? deviceMode : settings.mode ?? systemMode
 
   // Merge the primary color scheme override with the core theme
   const theme = useMemo(() => {
@@ -104,12 +92,12 @@ const CustomThemeProvider = (props: Props) => {
     >
       <ThemeProvider
         theme={theme}
-        defaultMode={systemMode}
-        modeStorageKey={`${themeConfig.templateName.toLowerCase().split(' ').join('-')}-mui-template-mode`}
+        defaultMode={settings.mode}
+        storageManager={null}
         forceThemeRerender
       >
         <>
-          <ModeChanger systemMode={systemMode} />
+          <ModeChanger />
           <CssBaseline />
           {children}
         </>

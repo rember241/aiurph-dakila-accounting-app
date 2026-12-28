@@ -138,7 +138,7 @@ export function DashboardChart({
                 Monthly figures
               </Box>
               <TableContainer>
-                <Table size='small' aria-label={`${title} monthly figures in ledger units`}>
+                <Table size='small' aria-label={`${title} monthly figures`}>
                   <TableHead>
                     <TableRow>
                       <TableCell>Month</TableCell>

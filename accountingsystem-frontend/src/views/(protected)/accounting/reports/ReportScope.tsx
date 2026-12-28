@@ -125,15 +125,7 @@ type ReportState = {
   data?: unknown
 }
 
-export function CurrencyReview({ message }: { message?: string }) {
-  if (!message) return null
-
-  return (
-    <Alert severity='warning' sx={{ mb: 4, breakInside: 'avoid', '@media print': { color: '#111827' } }}>
-      {message}
-    </Alert>
-  )
-}
+export { CurrencyReview } from '@components/app/Accounting/LedgerUnits'
 
 export function ReportNotice({ report }: { report: ReportState }) {
   if (report.review || report.denied) {

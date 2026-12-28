@@ -10,6 +10,7 @@ import Typography from '@mui/material/Typography'
 import { format, parseISO } from 'date-fns'
 
 import CustomPageHeader from '@components/app/CustomPageHeader'
+import { LedgerUnits } from '@components/app/Accounting/LedgerUnits'
 import { formatReportMoney as amount, ReportDecimal } from '@/features/(protected)/accounting/reports/report-money'
 import { reportAccessGuidance, useLedgerReview } from '@/features/(protected)/accounting/reports/useReportAccess'
 
@@ -64,7 +65,7 @@ export function AccountingOverviewPage() {
       <DashboardQuickActions canAny={canAny} />
       {!review && (
         <Typography variant='body2' color='text.secondary'>
-          Posted through {dateLabel} · Ledger units · Currency unverified, no conversion applied
+          Posted through {dateLabel} · <LedgerUnits />
         </Typography>
       )}
 

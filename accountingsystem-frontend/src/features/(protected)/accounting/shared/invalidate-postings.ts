@@ -57,8 +57,9 @@ export async function invalidateAccountingPostings(client: QueryClient, companyI
 
 async function refreshPostings(client: QueryClient, keys: Set<string>, companyId?: string) {
   const filters: QueryFilters = {
-    predicate: ({ queryKey: [resource, company] }) =>
-      (companyId === undefined || company === companyId) && typeof resource === 'string' && keys.has(resource)
+    predicate: ({ queryKey: [resource, company, view] }) =>
+      (companyId === undefined || company === companyId) && typeof resource === 'string' &&
+      (keys.has(resource) || (companyId === undefined && resource === 'ledgerCurrency' && view === 'summary'))
   }
 
   // Invalidation alone reuses an unfinished first fetch. Its response may

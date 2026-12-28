@@ -14,7 +14,8 @@ import {
 
 import type { JournalEntryColumn } from '@/features/(protected)/accounting/transactions/journal-entries/model/journal-entries.types'
 import { journalTotals } from '@/features/(protected)/accounting/transactions/journal-entries/model/journal-balance'
-import { currencyFormatter, journalUnits } from '@/utils/journal-entries/currencyFormatter'
+import { currencyFormatter } from '@/utils/journal-entries/currencyFormatter'
+import { LedgerUnits } from '@components/app/Accounting/LedgerUnits'
 
 type Ledger = Pick<JournalEntryColumn, 'amount' | 'journalItems'>
 
@@ -47,7 +48,7 @@ export default function JournalEntryLines({ entry }: { entry: Ledger }) {
   return (
     <Stack spacing={2}>
       <Typography>Stored journal amount: {formatAmount(entry.amount)}</Typography>
-      <Typography variant='body2'>{journalUnits}</Typography>
+      <Typography variant='body2'><LedgerUnits /></Typography>
       {!totals && <Alert severity='warning'>Amount needs review. Verify the original journal amounts before relying on this entry.</Alert>}
       {totals && !totals.matchesHeader && (
         <Alert severity='warning'>

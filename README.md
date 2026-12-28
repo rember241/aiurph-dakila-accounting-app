@@ -9,9 +9,16 @@ A focused accounting application built with Laravel, Next.js, PostgreSQL, and th
 - Fund Sources, posted activity by account, Fund Overview, journal drill-downs, CSV and printing.
 - Journal entries, general ledger, trial balance, income statement, balance sheet, and cash flow.
 - Fiscal years and accounting periods.
+- **Account menu → Profile settings → Appearance** saves Light, Dark or System for your account across browsers. System follows your device. The toolbar shortcut changes the same preference.
 - Company-scoped roles and permissions. Under **Administration → Company Settings**, accounting readers can view the current company. Its owner can edit the name, display name, email, phone and address. The time zone is read-only.
 
 Free ships IdentityAccess, Users and Accounting. Sales, Customers, Expenses, Inventory, expanded administration, Accounting Defaults and cheque processing are outside this edition. Existing books retain their archived references. See [upgrade checks](docs/Development.md#upgrading-a-free-database) before upgrading.
+
+### Ledger currency
+
+New company setup preselects Philippine peso (PHP). Confirm it on the review step or choose **Leave unconfirmed**. Existing companies start in ledger units. To resolve the notice, the current owner can open **Accounting Setup → Ledger currency** and review the company, dates and activity. Confirm only when all balances and periods are PHP. Books with entries also require a qualified accountant's review. Leave mixed, uncertain or non-PHP books unconfirmed.
+
+Confirmation applies to the whole ledger and does not convert or change any amounts. Reports and exports identify PHP after confirmation. Regenerate earlier reports before downloading. A mistaken declaration needs separate review; there is no currency switch or reset.
 
 ### Working with funds
 
@@ -20,7 +27,7 @@ Free ships IdentityAccess, Users and Accounting. Sales, Customers, Expenses, Inv
 3. Compare closing position (assets less liabilities) to equity and unclosed earnings. Review unassigned entries and discrepancies before relying on the totals. Direct equity entries can include transfers; verify both entries separately.
 4. Before closing the final period or switching fiscal years, have an accountant post any necessary closing journals so each fund has zero net earnings for that year. No automatic transfer is made.
 
-Amounts use ledger units. Currency is unverified and no conversion is applied. Voiding an eligible posted manual journal changes historical reports that include its date.
+Voiding an eligible posted manual journal changes historical reports that include its date.
 
 ## Requirements
 
