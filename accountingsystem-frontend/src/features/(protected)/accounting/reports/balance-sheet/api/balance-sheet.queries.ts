@@ -11,7 +11,7 @@ import {
 } from '@/features/(protected)/accounting/reports/balance-sheet/api/balance-sheet.api'
 
 async function load(query: GenerateBalanceSheetQuery, context: ReportContext) {
-  const { data: response, version, currencyReview } = await fetchBalanceSheet(query, context)
+  const { data: response, ...snapshot } = await fetchBalanceSheet(query, context)
   const earningsComparison = earningsComparisonSchema.parse(response.earningsComparison)
 
   if (typeof response.isPartial !== 'boolean' || earningsComparison[0].date !== query.date) {
@@ -20,7 +20,7 @@ async function load(query: GenerateBalanceSheetQuery, context: ReportContext) {
 
   const data = { ...response, earningsComparison }
 
-  return { data, version, currencyReview }
+  return { data, ...snapshot }
 }
 
 async function download(query: DownloadBalanceSheetQuery, version: string, context: ReportContext) {

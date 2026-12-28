@@ -16,9 +16,9 @@ Use the [local setup](../README.md#local-setup) on a private development machine
    ```
 
    Any result needs an accountant's review. The migration stops before creating the index. Preserve journal links; never merge or delete funds to silence an upgrade error.
-3. In `accountingsystem-backend`, verify the target connection with `php artisan migrate:status`. Run `php artisan migrate` on the rehearsal copy. Four migrations enforce fund names, add nullable journal VAT provenance, create encrypted command receipts and add a manual input VAT designation that defaults to false. Never run demo seeders on an existing database.
+3. In `accountingsystem-backend`, verify the target connection with `php artisan migrate:status`. Run `php artisan migrate` on the rehearsal copy. Earlier migrations enforce fund names, add nullable journal VAT provenance, create encrypted command receipts and add a manual input VAT designation that defaults to false. The currency and appearance migrations add an empty `ledger_currencies` table and nullable `users.theme_mode`. Never run demo seeders on an existing database.
 4. Compare the original records and balances, verify access and run the checks below. Check the stored company mappings, archived source links, journals, journal lines, fund totals and audits before and after. A current Free installation can have no pending migrations. Earlier migration identifiers may remain in the database for removed features. Leave them and the associated data intact. Never run `migrate:fresh`, rollback an older batch or drop tables to match a fresh installation.
-5. A repeat migration should have no work. Rollback guards protect used receipts and tax evidence. For a failed rehearsal, restore the isolated backup before retrying.
+5. A repeat migration should have no work. Rollback guards protect used receipts, tax evidence and confirmed currency declarations. For a failed rehearsal, restore the isolated backup before retrying. Preserve declaration and audit evidence together if reverting application code.
 
 ## Backend checks
 
@@ -31,7 +31,9 @@ php -d memory_limit=512M vendor/bin/phpunit --filter 'SettingsApiTest|CurrentTen
 php -d memory_limit=512M vendor/bin/phpunit
 ```
 
-Run on SQLite in memory and on a separate disposable PostgreSQL database ending in `_test`. Use the test origins from `.env.example` (including `127.0.0.1:3001`) even if a development server uses another port. The five PostgreSQL journal concurrency checks use temporary schemas and independent connections. The fiscal year seeder test skips where `FiscalYearPeriodSeeder` is absent.
+Run on SQLite in memory and on a separate disposable PostgreSQL database ending in `_test`. Use the test origins from `.env.example` (including `127.0.0.1:3001`) even if a development server uses another port. Five journal and four currency concurrency checks require PostgreSQL. The fiscal year seeder test skips where `FiscalYearPeriodSeeder` is absent.
+
+Verify that a balanced `100.25` posting remains `100.25` on each side after owner confirmation. Test qualified review, invalid audit evidence, stale versions, simultaneous changes, cross-company isolation and failed audit rollback. Repeat exports and print in both themes. Check two users on one browser, a second browser, OS changes, keyboard retry and a draft journal while saving appearance.
 
 The full suite covers all three Free modules. Exercise both onboarding chart choices. Assert that brand-new databases have no accounting assignments, cheque tables or business workflow tables. On a disposable older schema, verify that saved assignments still prevent deletion or conflicting VAT use, and that an owner profile edit leaves them intact. If totals or links differ, stop and restore the rehearsal backup before investigating.
 

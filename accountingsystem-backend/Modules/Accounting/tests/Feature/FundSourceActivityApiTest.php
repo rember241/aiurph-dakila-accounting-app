@@ -95,7 +95,7 @@ class FundSourceActivityApiTest extends TestCase
         fwrite($file, $csv);
         rewind($file);
         fgetcsv($file, null, ',', '"', '');
-        $review = 'Ledger currency is unverified. Amounts are in ledger units without conversion.';
+        $review = 'Currency has not been confirmed. Amounts are shown in ledger units without conversion.';
         $this->assertSame(["'@Grant", '2026-02-01', '2026-02-28', "'+1100", "' =SUM(1,2)\n\"Bank\"", '60.06', '0.00', $review],
             fgetcsv($file, null, ',', '"', ''));
         $this->assertSame(["'@Grant", '2026-02-01', '2026-02-28', '4100', 'Income', '0.00', '60.06', $review],

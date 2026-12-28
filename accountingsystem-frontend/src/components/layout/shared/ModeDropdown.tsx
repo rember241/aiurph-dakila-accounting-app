@@ -1,125 +1,77 @@
 'use client'
 
-// React Imports
 import { useRef, useState } from 'react'
 
-// MUI Imports
-import Tooltip from '@mui/material/Tooltip'
+import Alert from '@mui/material/Alert'
 import IconButton from '@mui/material/IconButton'
-import Popper from '@mui/material/Popper'
-import Fade from '@mui/material/Fade'
-import Paper from '@mui/material/Paper'
-import ClickAwayListener from '@mui/material/ClickAwayListener'
-import MenuList from '@mui/material/MenuList'
+import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
+import Snackbar from '@mui/material/Snackbar'
+import Tooltip from '@mui/material/Tooltip'
 
-// Type Imports
-import type { Mode } from '@core/types'
+import { appearanceOptions } from '@/features/appearance/appearance'
+import { useAppearance } from '@/features/appearance/AppearanceProvider'
 
-// Hook Imports
-import { useSettings } from '@core/hooks/useSettings'
-
-const ModeDropdown = () => {
-  // States
+export default function ModeDropdown() {
+  const { mode, save, saving } = useAppearance()
   const [open, setOpen] = useState(false)
-  const [tooltipOpen, setTooltipOpen] = useState(false)
-
-  // Refs
-  const anchorRef = useRef<HTMLButtonElement>(null)
-
-  // Hooks
-  const { settings, updateSettings } = useSettings()
-
-  const handleClose = () => {
-    setOpen(false)
-    setTooltipOpen(false)
-  }
-
-  const handleToggle = () => {
-    setOpen(prevOpen => !prevOpen)
-  }
-
-  const handleModeSwitch = (mode: Mode) => {
-    handleClose()
-
-    if (settings.mode !== mode) {
-      updateSettings({ mode: mode })
-    }
-  }
-
-  const getModeIcon = () => {
-    if (settings.mode === 'system') {
-      return 'bx-desktop'
-    } else if (settings.mode === 'dark') {
-      return 'bx-moon'
-    } else {
-      return 'bx-sun'
-    }
-  }
+  const [error, setError] = useState<string | null>(null)
+  const anchor = useRef<HTMLButtonElement>(null)
+  const current = appearanceOptions.find(option => option.mode === mode)!
+  const label = saving ? 'Saving appearance…' : `Appearance: ${current.label}`
 
   return (
     <>
-      <Tooltip
-        title={settings.mode + ' Mode'}
-        onOpen={() => setTooltipOpen(true)}
-        onClose={() => setTooltipOpen(false)}
-        open={open ? false : tooltipOpen ? true : false}
-        slotProps={{
-          popper: { className: 'capitalize' }
-        }}
-      >
-        <IconButton ref={anchorRef} onClick={handleToggle} className='text-textPrimary'>
-          <i className={getModeIcon()} />
+      <Tooltip title={label}>
+        <IconButton
+          ref={anchor}
+          aria-label={label}
+          aria-haspopup='menu'
+          aria-expanded={open}
+          aria-disabled={saving}
+          onClick={() => !saving && setOpen(true)}
+          sx={{
+            color: 'text.primary', width: 44, height: 44, opacity: saving ? 0.6 : 1,
+            '&.Mui-focusVisible': { outline: '2px solid currentColor' }
+          }}
+        >
+          <i aria-hidden className={current.icon} />
         </IconButton>
       </Tooltip>
-      <Popper
+      <Menu
         open={open}
-        transition
-        disablePortal
-        placement='bottom-start'
-        anchorEl={anchorRef.current}
-        className='min-is-[160px] !mbs-4 z-[1]'
+        anchorEl={anchor.current}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        onClose={() => setOpen(false)}
+        slotProps={{ list: { 'aria-label': 'Appearance' }, paper: { sx: { minWidth: 170 } } }}
       >
-        {({ TransitionProps, placement }) => (
-          <Fade
-            {...TransitionProps}
-            style={{ transformOrigin: placement === 'bottom-start' ? 'left top' : 'right top' }}
+        {appearanceOptions.map(option => (
+          <MenuItem
+            key={option.mode}
+            role='menuitemradio'
+            aria-checked={mode === option.mode}
+            selected={mode === option.mode}
+            sx={{
+              minHeight: 44,
+              '&.Mui-selected': { color: 'text.primary' },
+              '&.Mui-focusVisible': { outline: '2px solid currentColor', outlineOffset: -2 }
+            }}
+            onClick={async () => {
+              setOpen(false)
+              setError(null)
+              setError(await save(option.mode))
+            }}
           >
-            <Paper className={settings.skin === 'bordered' ? 'border shadow-none' : 'shadow-lg'}>
-              <ClickAwayListener onClickAway={handleClose}>
-                <MenuList onKeyDown={handleClose}>
-                  <MenuItem
-                    className='gap-3'
-                    onClick={() => handleModeSwitch('light')}
-                    selected={settings.mode === 'light'}
-                  >
-                    <i className='bx-sun' />
-                    Light
-                  </MenuItem>
-                  <MenuItem
-                    className='gap-3'
-                    onClick={() => handleModeSwitch('dark')}
-                    selected={settings.mode === 'dark'}
-                  >
-                    <i className='bx-moon' />
-                    Dark
-                  </MenuItem>
-                  <MenuItem
-                    className='gap-3'
-                    onClick={() => handleModeSwitch('system')}
-                    selected={settings.mode === 'system'}
-                  >
-                    <i className='bx-desktop' />
-                    System
-                  </MenuItem>
-                </MenuList>
-              </ClickAwayListener>
-            </Paper>
-          </Fade>
-        )}
-      </Popper>
+            <i aria-hidden className={option.icon} />
+            {option.label}
+            {mode === option.mode && <i aria-hidden className='bx-check mis-auto' />}
+          </MenuItem>
+        ))}
+      </Menu>
+      <Snackbar open={!!error} onClose={(_, reason) => reason !== 'clickaway' && setError(null)}>
+        <Alert severity='error' onClose={() => setError(null)}>{error}</Alert>
+      </Snackbar>
     </>
   )
 }
-
-export default ModeDropdown

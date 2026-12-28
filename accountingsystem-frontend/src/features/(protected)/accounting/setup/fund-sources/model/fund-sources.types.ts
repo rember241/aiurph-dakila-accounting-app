@@ -37,7 +37,7 @@ export type FundSourceColumn = {
  +----------------------------------------+
  */
 
-export type FundSourceActivity = z.output<typeof fundActivitySchema> & { version: string; currencyReview?: string }
+export type FundSourceActivity = z.output<typeof fundActivitySchema> & { version: string; currencyReview?: string; currencyCode: 'PHP' | null }
 
 export type FundSourceActivityQuery = {
   lineAccountId?: string

@@ -24,6 +24,8 @@ import { useSettings } from '@core/hooks/useSettings'
 import { useMeQuery } from '@/features/auth/api/auth.queries'
 import { useCurrentTenantAccess } from '@/features/auth/access/components/CurrentTenantAccessProvider'
 import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
+import { useAppearance } from '@/features/appearance/AppearanceProvider'
+import { ProfileSettingsDialog } from '@/features/appearance/ProfileSettingsDialog'
 
 // Styled component for badge content
 const BadgeContentSpan = styled('span')({
@@ -38,14 +40,17 @@ const BadgeContentSpan = styled('span')({
 const UserDropdown = () => {
   // States
   const [open, setOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
 
   // User
   const { data } = useMeQuery()
+  const { actorId, saving } = useAppearance()
   const access = useCurrentTenantAccess()
-  const name = data?.user?.name ?? 'User'
-  const email = data?.user?.email ?? ''
-  const companyName = data?.user?.company?.name
-  const avatarUrl = data?.user?.avatar_url ?? undefined
+  const user = data?.user?.id === actorId ? data.user : null
+  const name = user?.name ?? 'User'
+  const email = user?.email ?? ''
+  const companyName = user?.company?.name
+  const avatarUrl = user?.avatar_url ?? undefined
   const canManageRoles = access.can(APP_ABILITIES.rolesRead)
 
   // Refs
@@ -81,7 +86,7 @@ const UserDropdown = () => {
         aria-expanded={open}
         onClick={() => setOpen(true)}
         className='mis-2.5'
-        sx={{ p: 0.5 }}
+        sx={{ p: 0.5, '&.Mui-focusVisible': { outline: '2px solid var(--mui-palette-text-primary)' } }}
       >
         <Badge
           overlap='circular'
@@ -111,8 +116,8 @@ const UserDropdown = () => {
           <CustomAvatar size={40} alt={name} src={avatarUrl}>
             {name.charAt(0).toUpperCase() || 'U'}
           </CustomAvatar>
-          <div className='flex items-start flex-col'>
-            <Typography variant='h6'>{name}</Typography>
+          <div className='flex items-start flex-col' style={{ minWidth: 0 }}>
+            <Typography variant='h6' sx={{ overflowWrap: 'anywhere' }}>{name}</Typography>
             <Typography variant='body2' color='text.secondary' sx={{ overflowWrap: 'anywhere' }}>
               {email}
             </Typography>
@@ -124,6 +129,19 @@ const UserDropdown = () => {
           </div>
         </ListSubheader>
         <Divider component='li' className='mlb-1' />
+        <MenuItem
+          className='gap-3'
+          aria-haspopup='dialog'
+          disabled={saving || !user}
+          sx={{ minHeight: 44 }}
+          onClick={() => {
+            setOpen(false)
+            setProfileOpen(true)
+          }}
+        >
+          <i aria-hidden className='bx-user' />
+          <Typography color='text.primary'>Profile settings</Typography>
+        </MenuItem>
         {canManageRoles ? (
           <MenuItem
             className='gap-3'
@@ -141,6 +159,13 @@ const UserDropdown = () => {
           <Typography color='text.primary'>Logout</Typography>
         </MenuItem>
       </Menu>
+      <ProfileSettingsDialog
+        open={profileOpen}
+        name={name}
+        email={email}
+        onClose={() => setProfileOpen(false)}
+        onExited={() => anchorRef.current?.focus()}
+      />
     </>
   )
 }

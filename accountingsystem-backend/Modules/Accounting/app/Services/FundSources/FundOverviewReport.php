@@ -3,6 +3,8 @@
 namespace Modules\Accounting\Services\FundSources;
 
 use Illuminate\Support\Facades\DB;
+use Modules\Accounting\Exports\ReportSnapshot;
+use Modules\Accounting\Services\LedgerCurrency;
 use Modules\Accounting\Services\Reconciliation\AccountingDay;
 
 /** Only posted journal lines contribute to each fund's position. */
@@ -15,9 +17,11 @@ final readonly class FundOverviewReport
         $report = $this->positions->report($companyId, $from, $to);
         $report['companyId'] = $companyId;
         $report['ledgerRevision'] = $this->ledgerRevision($companyId, $to);
-        // A display currency cannot establish the currency of historical journals.
-        $report['currency'] = 'Ledger units';
-        $report['issues'][] = 'Ledger currency is unverified. No currency conversion or spending authorization is implied.';
+        $code = LedgerCurrency::confirmedCode($companyId);
+        $report['currency'] = $code ?? 'Ledger units';
+        if ($code === null) {
+            $report['issues'][] = ReportSnapshot::UNCONFIRMED;
+        }
         if ($report['unassigned'] !== null) {
             $report['unassigned']['id'] = 'unassigned';
         }

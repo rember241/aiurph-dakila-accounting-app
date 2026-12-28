@@ -335,7 +335,7 @@ function BalanceSheet({ companyId, companyName, accountsData }: ReportProps) {
             documentTitle={title}
             subtitle={dateText}
           >
-            <CurrencyReview message={report.currencyReview} />
+            <CurrencyReview message={report.currencyReview} code={report.currencyCode} />
             <EarningsReview periods={reportData.earningsComparison} partial={partial} />
             {check.message ? (
               <Alert severity={partial ? 'warning' : 'error'} sx={{ mb: 2, overflowWrap: 'anywhere' }}>

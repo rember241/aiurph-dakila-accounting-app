@@ -42,6 +42,7 @@ import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
 
 type Props = {
   fund: Fund
+  currency: string
   field: PositionField
   companyId: string
   filters: Filters
@@ -184,7 +185,7 @@ function JournalLines({
   )
 }
 
-export default function FundDetail({ fund, field, companyId, filters, version, onClose, onReportError }: Props) {
+export default function FundDetail({ fund, currency, field, companyId, filters, version, onClose, onReportError }: Props) {
   const titleId = useId()
   const fullScreen = useMediaQuery('(max-width: 1199px), (pointer: coarse) and (max-width: 1366px)')
   const heading = useRef<HTMLHeadingElement>(null)
@@ -284,7 +285,7 @@ export default function FundDetail({ fund, field, companyId, filters, version, o
             {fund.name}
           </DialogTitle>
           <Typography variant='body2' color='text.secondary'>
-            {fund.status} · {filters.date_from} to {filters.date_to} · Ledger units
+            {fund.status} · {filters.date_from} to {filters.date_to} · {currency}
           </Typography>
         </Box>
         <Button onClick={onClose}>Close</Button>

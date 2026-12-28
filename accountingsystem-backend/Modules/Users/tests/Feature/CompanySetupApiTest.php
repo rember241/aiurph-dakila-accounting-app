@@ -4,6 +4,7 @@ namespace Modules\Users\Tests\Feature;
 
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Services\Audit\AuditLogService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Modules\Accounting\Database\Seeders\CoaAccountTypeSeeder;
@@ -15,11 +16,82 @@ use Modules\Users\Models\OrgUnit;
 use Modules\Users\Models\Role;
 use Modules\Users\Models\Tenant;
 use Modules\Users\Models\TenantMembership;
+use RuntimeException;
 use Tests\TestCase;
 
 class CompanySetupApiTest extends TestCase
 {
     use RefreshDatabase;
+
+    private const SETUP = '/api/v1/me/onboarding/company-setup';
+
+    private const REVIEW = [
+        'company' => ['name' => 'Reviewed Books', 'timezone' => 'Asia/Manila'],
+        'fiscal_year' => [
+            'code' => 'FY2026', 'name' => 'Fiscal Year 2026',
+            'start_date' => '2026-01-01', 'end_date' => '2026-12-31',
+        ],
+    ];
+
+    public function test_explicit_setup_review_declares_php_for_either_chart_and_audits_the_new_owner(): void
+    {
+        $this->seed(CoaAccountTypeSeeder::class);
+        $this->seed(CoaDetailTypeSeeder::class);
+        foreach (['empty' => 0, 'generated' => 101] as $mode => $count) {
+            $owner = User::factory()->create(['currency_code' => 'USD']);
+            Sanctum::actingAs($owner, [], 'sanctum');
+            $id = $this->postJson(self::SETUP, self::REVIEW + [
+                'accounts_setup' => ['mode' => $mode], 'ledger_currency' => 'PHP',
+            ], ['X-Actor-ID' => (string) $owner->id])->assertCreated()
+                ->assertJsonPath('data.accounts_setup.created_count', $count)->json('data.company.id');
+
+            $this->assertDatabaseHas('ledger_currencies', [
+                'company_id' => $id, 'code' => 'PHP', 'confirmed_by' => $owner->id,
+            ]);
+            $this->assertDatabaseHas('audit_logs', [
+                'action' => 'ledger_currency.confirmed', 'tenant_id' => $id, 'user_id' => $owner->id,
+            ]);
+            $this->getJson('/api/v1/accounting/ledger-currency')->assertOk()
+                ->assertJsonPath('data.code', 'PHP')->assertJsonPath('data.can_confirm', false);
+            $this->assertSame('USD', $owner->fresh()->currency_code);
+        }
+        $this->assertDatabaseCount('ledger_currencies', 2);
+    }
+
+    public function test_setup_rejects_invalid_or_query_currency_and_stale_actor_but_allows_leaving_unconfirmed(): void
+    {
+        $owner = User::factory()->create();
+        Sanctum::actingAs($owner, [], 'sanctum');
+        foreach (['USD', true, ['code' => 'PHP']] as $invalid) {
+            $this->postJson(self::SETUP, self::REVIEW + ['ledger_currency' => $invalid])
+                ->assertUnprocessable()->assertJsonValidationErrors('ledger_currency');
+        }
+        $this->postJson(self::SETUP.'?ledger_currency=PHP', self::REVIEW)->assertUnprocessable();
+        foreach ([[], ['X-Actor-ID' => '99999']] as $headers) {
+            $this->postJson(self::SETUP, self::REVIEW + ['ledger_currency' => 'PHP'], $headers)
+                ->assertConflict()->assertHeader('X-Session-Changed', '1');
+        }
+        $this->assertDatabaseCount('tenants', 0);
+        $this->postJson(self::SETUP, self::REVIEW + ['ledger_currency' => null])->assertCreated();
+        $this->assertDatabaseCount('ledger_currencies', 0);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'ledger_currency.confirmed']);
+    }
+
+    public function test_failed_currency_audit_rolls_back_the_whole_setup_transaction(): void
+    {
+        $owner = User::factory()->create();
+        Sanctum::actingAs($owner, [], 'sanctum');
+        $this->partialMock(AuditLogService::class)->shouldReceive('recordCompanyScoped')
+            ->withArgs(fn ($action) => $action === 'ledger_currency.confirmed')
+            ->once()->andThrow(new RuntimeException('Audit unavailable'));
+        $this->postJson(self::SETUP, self::REVIEW + ['ledger_currency' => 'PHP'], [
+            'X-Actor-ID' => (string) $owner->id,
+        ])->assertStatus(500);
+        foreach (['tenants', 'tenant_memberships', 'fiscal_years', 'accounting_periods', 'ledger_currencies', 'audit_logs'] as $table) {
+            $this->assertDatabaseCount($table, 0);
+        }
+        $this->assertNull($owner->fresh()->company_id);
+    }
 
     public function test_guest_cannot_complete_company_setup(): void
     {
@@ -62,6 +134,7 @@ class CompanySetupApiTest extends TestCase
             ->assertJsonPath('data.accounts_setup.created_count', 0);
 
         $tenant = Tenant::query()->where('slug', 'acme-setup-co')->firstOrFail();
+        $this->assertDatabaseCount('ledger_currencies', 0);
         $response->assertJsonPath('data.fiscal_year.tenant_id', (string) $tenant->id);
 
         $this->assertSame($user->id, $tenant->owner_user_id);
@@ -340,6 +413,7 @@ class CompanySetupApiTest extends TestCase
         $this->assertSame($originalCompany, $existingCompany->fresh()->getAttributes());
 
         $tenant = Tenant::query()->where('slug', 'starter-accounts-co')->firstOrFail();
+        $this->assertDatabaseCount('ledger_currencies', 0);
 
         $this->assertSame(
             101,

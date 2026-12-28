@@ -54,10 +54,10 @@ export function validateCashFlow(data: CashFlowData, filters: CashFlowQuery) {
 
 export function useCashFlowQuery(companyId: string, query: CashFlowQuery, enabled: boolean) {
   return useSubmittedReport('cashFlow', companyId, query, enabled, async (filters, context) => {
-    const { data, currencyReview } = await fetchCashFlow(filters, context)
+    const { data, currencyReview, currencyCode } = await fetchCashFlow(filters, context)
 
     validateCashFlow(data, filters)
 
-    return { ...data, currencyReview }
+    return { ...data, currencyReview, currencyCode }
   })
 }

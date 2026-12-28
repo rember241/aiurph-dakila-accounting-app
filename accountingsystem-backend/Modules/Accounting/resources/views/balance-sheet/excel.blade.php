@@ -11,9 +11,6 @@
         <tr>
             <td colspan="{{ count($labels) + 1 }}">{{$dateText}}</td>
         </tr>
-        <tr>
-            <td colspan="{{ count($labels) + 1 }}" style="font-style: italic">Amounts in ledger units</td>
-        </tr>
         @include('accounting::currency-review-excel', ['columns' => count($labels) + 1])
     </tbody>
 </table>

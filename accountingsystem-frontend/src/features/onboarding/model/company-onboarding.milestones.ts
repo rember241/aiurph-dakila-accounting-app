@@ -68,10 +68,11 @@ export const companyOnboardingMilestones: OnboardingMilestone[] = [
     kind: 'step',
     phase: 'Setup',
     title: 'Review and launch',
-    description: 'Review your company details, initial accounting setup, and launch the ERP when everything looks right.',
+    description: 'Review the company details and choose whether to confirm the ledger currency.',
     iconClassName: 'bx bx-check-shield',
     status: 'automated',
-    tags: ['Final review', 'Company ready', 'Access prepared']
+    tags: ['Final review', 'Company ready', 'Access prepared'],
+    fields: ['ledgerCurrency']
   }
 ]
 

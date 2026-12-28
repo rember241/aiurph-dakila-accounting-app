@@ -9,6 +9,7 @@ import { listenForPostings } from '@/features/(protected)/accounting/shared/inva
 import { useCurrentTenantAccessQuery } from '@/features/auth/access/api/current-tenant-access.queries'
 import { useCurrentTenantAccess } from '@/features/auth/access/components/CurrentTenantAccessProvider'
 import { useMeQuery } from '@/features/auth/api/auth.queries'
+import { LedgerCurrencyProvider } from './LedgerUnits'
 import {
   ACCOUNTING_SESSION_CHANGED,
   type AccountingIdentity,
@@ -58,7 +59,7 @@ export default function AccountingBoundary({ identity, children }: { identity: A
           outline: '2px solid var(--primary-action-color)', outlineOffset: -2
         }
       }} />
-      {children}
+      <LedgerCurrencyProvider companyId={identity.companyId}>{children}</LedgerCurrencyProvider>
     </>
   )
 }

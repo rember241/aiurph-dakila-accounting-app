@@ -76,7 +76,7 @@ final class FundOverviewApiTest extends TestCase
 
         $report = $this->getJson(self::REPORT)->assertOk()->assertHeader('X-Report-Version')
             ->assertJsonPath('currency', 'Ledger units')->assertJsonCount(1, 'issues')
-            ->assertSee('Ledger currency is unverified')
+            ->assertSee('Currency has not been confirmed')
             ->assertJsonPath('unassigned', null)->assertJsonCount(2, 'funds')
             ->assertJsonStructure(['funds' => [['id', 'name', 'status', 'issues', 'accounts' => [
                 ['id', 'code', 'name', 'type', 'opening', 'period', 'closing'],
@@ -463,6 +463,31 @@ final class FundOverviewApiTest extends TestCase
                 implode('; ', $fund['issues']), implode('; ', $report->json('issues')),
             ], $rows);
         }
+    }
+
+    public function test_confirmation_invalidates_the_previous_drill_down_and_csv_and_preserves_cents(): void
+    {
+        $owner = User::findOrFail($this->company->owner_user_id);
+        $owner->forceFill(['company_id' => $this->company->id])->save();
+        Sanctum::actingAs($owner, [], 'sanctum');
+        $this->entry('2026-02-10', $this->cash, $this->sales, '100.25');
+        $previous = $this->getJson(self::REPORT)->assertOk()->assertJsonPath('currency', 'Ledger units')
+            ->assertJsonPath('totals.closing', '100.25')->headers->get('X-Report-Version');
+        $url = '/api/v1/accounting/ledger-currency';
+        $version = $this->getJson($url)->assertOk()->json('data.version');
+        $this->patchJson($url, ['code' => 'PHP', 'confirmed' => true, 'qualified_review' => true], [
+            'X-Actor-ID' => (string) $owner->id, 'X-Ledger-Version' => $version,
+        ])->assertOk();
+        $lines = $this->lines($this->fund, $this->cash);
+        $this->getJson($lines, ['X-Report-Version' => $previous])->assertConflict();
+        $this->get(self::CSV, ['X-Report-Version' => $previous])->assertConflict();
+        $new = $this->getJson(self::REPORT)->assertOk()->assertJsonPath('currency', 'PHP')
+            ->assertJsonPath('totals.closing', '100.25')->assertJsonPath('totals.difference', '0.00')
+            ->assertHeaderMissing('X-Report-Currency-Review')->headers->get('X-Report-Version');
+        $this->getJson($lines, ['X-Report-Version' => $new])->assertOk()->assertJsonPath('data.0.debit', '100.25');
+        $csv = $this->get(self::CSV, ['X-Report-Version' => $new])->assertOk()->streamedContent();
+        $this->assertStringContainsString(',PHP,0.00,100.25,', $csv);
+        $this->assertStringNotContainsString('ledger units', $csv);
     }
 
     private function lines(FundSource $fund, Account $account, string $scope = 'period'): string

@@ -29,7 +29,9 @@ export function useExportableReport<Filters, Data>(
   companyId: string,
   draft: Filters,
   enabled: boolean,
-  load: (filters: Filters, context: ReportContext) => Promise<{ data: Data; version: string; currencyReview?: string }>,
+  load: (filters: Filters, context: ReportContext) => Promise<{
+    data: Data; version: string; currencyReview?: string; currencyCode: 'PHP' | null
+  }>,
   download: (
     query: Filters & { fileType: Format },
     version: string,
@@ -45,7 +47,7 @@ export function useExportableReport<Filters, Data>(
     )
   )
 
-  return { ...report, data: report.data?.data, currencyReview: report.data?.currencyReview }
+  return { ...report, data: report.data?.data, currencyReview: report.data?.currencyReview, currencyCode: report.data?.currencyCode }
 }
 
 export function useSubmittedReport<Filters, Data>(

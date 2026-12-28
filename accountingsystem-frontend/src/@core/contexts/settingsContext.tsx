@@ -4,15 +4,14 @@
 import type { ReactNode } from 'react'
 import { createContext, useMemo, useState } from 'react'
 
+import { useCookie } from 'react-use'
+
 // Type Imports
 import type { Mode, Skin, Layout, LayoutComponentWidth } from '@core/types'
 
 // Config Imports
 import themeConfig from '@configs/themeConfig'
 import primaryColorConfig from '@configs/primaryColorConfig'
-
-// Hook Imports
-import { useObjectCookie } from '@core/hooks/useObjectCookie'
 
 // Settings type
 export type Settings = {
@@ -63,33 +62,21 @@ export const SettingsProvider = (props: Props) => {
     primaryColor: primaryColorConfig[0].main
   }
 
-  const updatedInitialSettings = {
+  // Use the same snapshot for SSR and hydration. Only layout belongs to the
+  // browser; ignore any mode saved by an older version, even on shared devices.
+  const [, updateSettingsCookie] = useCookie(themeConfig.settingsCookieName)
+
+  const [_settingsState, _updateSettingsState] = useState<Settings>(() => ({
     ...initialSettings,
-    mode: props.mode || themeConfig.mode
-  }
-
-  // Cookies
-  const [settingsCookie, updateSettingsCookie] = useObjectCookie<Settings>(
-    themeConfig.settingsCookieName,
-    JSON.stringify(props.settingsCookie) !== '{}' ? props.settingsCookie : updatedInitialSettings
-  )
-
-  // State
-  const [_settingsState, _updateSettingsState] = useState<Settings>(
-    JSON.stringify(settingsCookie) !== '{}' ? settingsCookie : updatedInitialSettings
-  )
+    ...props.settingsCookie,
+    mode: props.mode ?? themeConfig.mode
+  }))
 
   const updateSettings = (settings: Partial<Settings>, options?: UpdateSettingsOptions) => {
     const { updateCookie = true } = options || {}
 
-    _updateSettingsState(prev => {
-      const newSettings = { ...prev, ...settings }
-
-      // Update cookie if needed
-      if (updateCookie) updateSettingsCookie(newSettings)
-
-      return newSettings
-    })
+    _updateSettingsState(prev => ({ ...prev, ...settings }))
+    if (updateCookie) updateSettingsCookie(JSON.stringify({ ..._settingsState, ...settings, mode: undefined }))
   }
 
   /**
@@ -108,11 +95,15 @@ export const SettingsProvider = (props: Props) => {
     updateSettings(settings, { updateCookie: false })
 
     // Returns a function to reset the page settings
-    return () => updateSettings(settingsCookie, { updateCookie: false })
+    const previous = { ..._settingsState }
+
+    delete previous.mode
+
+    return () => updateSettings(previous, { updateCookie: false })
   }
 
   const resetSettings = () => {
-    updateSettings(initialSettings)
+    updateSettings({ ...initialSettings, mode: _settingsState.mode })
   }
 
   const isSettingsChanged = useMemo(

@@ -140,7 +140,7 @@ function TrialBalance({ companyId, companyName, accountsData }: ReportProps) {
             documentTitle='Trial Balance'
             subtitle={dateText}
           >
-            <CurrencyReview message={report.currencyReview} />
+            <CurrencyReview message={report.currencyReview} code={report.currencyCode} />
             {!isBalanced && (
               <Alert severity='error' sx={{ mb: 2 }}>
                 Out of balance. Debits minus credits: {formatReportMoney(totals.debit.minus(totals.credit))}.

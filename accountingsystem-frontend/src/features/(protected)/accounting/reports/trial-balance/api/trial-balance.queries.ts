@@ -24,13 +24,13 @@ export function useTrialBalanceQuery(companyId: string, query: GenerateTrialBala
     query,
     enabled,
     async (filters, context) => {
-      const { data: rows, version, currencyReview } = await fetchTrialBalance(filters, context)
+      const { data: rows, ...snapshot } = await fetchTrialBalance(filters, context)
 
       if (!Array.isArray(rows) || rows.some(row => !isReportAmount(row.debit) || !isReportAmount(row.credit))) {
         throw new Error('Invalid trial balance')
       }
 
-      return { data: rows, version, currencyReview }
+      return { data: rows, ...snapshot }
     },
     download
   )

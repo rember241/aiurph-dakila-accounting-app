@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Modules\Users\Http\Controllers\Api\AppearanceController;
 use Modules\Users\Http\Controllers\Api\CompaniesController;
 use Modules\Users\Http\Controllers\Api\RolesController;
 use Modules\Users\Http\Controllers\Api\SettingsController;
@@ -8,6 +9,7 @@ use Modules\Users\Http\Controllers\Api\TenantsController;
 use Modules\Users\Http\Controllers\Api\UsersController;
 
 Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
+    Route::patch('me/appearance', AppearanceController::class);
     Route::get('me/onboarding-status', [UsersController::class, 'onboardingStatus']);
     Route::post('me/onboarding/company-setup', [UsersController::class, 'completeCompanySetup']);
     Route::get('company', [CompaniesController::class, 'current']);

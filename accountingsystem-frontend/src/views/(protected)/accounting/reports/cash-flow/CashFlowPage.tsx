@@ -11,7 +11,7 @@ import { useCashFlowQuery } from '@/features/(protected)/accounting/reports/cash
 import { reportAccounts } from '@/features/(protected)/accounting/reports/report-accounts'
 import CustomPageHeader from '@components/app/CustomPageHeader'
 
-import CashFlowReportView, { cashFlowNeedsReview } from './components/CashFlowReportView'
+import CashFlowReportView, { cashFlowNeedsReview, cashFlowStatus } from './components/CashFlowReportView'
 import { validRange } from '@components/app/Accounting/reportDates'
 import PrintableReportFrame from '@components/app/Accounting/PrintableReportFrame'
 import ReportSummaryCards from '@components/app/Accounting/ReportSummaryCards'
@@ -70,7 +70,7 @@ function CashFlowPage({ companyId, companyName, accountsData }: ReportProps) {
     ? `${period} · Compared with ${periodLabel(comparison.startDate, comparison.endDate)}`
     : period
 
-  const reconciled = reportData && !reportData.currencyReview && !cashFlowNeedsReview(reportData)
+  const status = reportData && cashFlowStatus(reportData)
 
   return (
     <>
@@ -140,10 +140,7 @@ function CashFlowPage({ companyId, companyName, accountsData }: ReportProps) {
                 dateText={dateText}
                 isLoading={false}
                 handlePrint={report.print}
-                status={{
-                  label: reconciled ? 'Reconciled' : 'Review required',
-                  color: reconciled ? 'success' : 'warning'
-                }}
+                status={status}
               />
 
               <ReportSummaryCards
@@ -159,7 +156,7 @@ function CashFlowPage({ companyId, companyName, accountsData }: ReportProps) {
                     label: 'Net classified cash flow',
                     value: formatReportMoney(reportData.netChange),
                     icon: 'bx-transfer',
-                    tone: reconciled && new ReportDecimal(reportData.netChange).gte(0) ? 'success' : 'warning',
+                    tone: status?.color === 'success' && new ReportDecimal(reportData.netChange).gte(0) ? 'success' : 'warning',
                     caption: cashFlowNeedsReview(reportData) ? 'Excludes unclassified movements' : undefined
                   },
                   {
@@ -179,7 +176,7 @@ function CashFlowPage({ companyId, companyName, accountsData }: ReportProps) {
                 documentTitle='Cash Flow Statement'
                 subtitle={dateText}
               >
-                <CurrencyReview message={reportData.currencyReview} />
+                <CurrencyReview message={reportData.currencyReview} code={reportData.currencyCode} />
                 <Paper sx={{ p: { xs: 3, sm: 5 } }}>
                   <CashFlowReportView data={reportData} />
                 </Paper>

@@ -83,7 +83,7 @@ export function FundOverview({ companyId, companyName }: Pick<ReportProps, 'comp
         description={
           <span aria-live='polite'>
             {companyName}
-            {data && applied && ` · ${dates} · ${data.currency} (currency unverified)`}
+            {data && applied && ` · ${dates} · ${data.currency}`}
           </span>
         }
       >
@@ -173,7 +173,7 @@ export function FundOverview({ companyId, companyName }: Pick<ReportProps, 'comp
 
       {data && snapshot && applied && (
         <>
-          <CurrencyReview message={snapshot.currencyReview} />
+          {snapshot.currencyReview && <CurrencyReview message={snapshot.currencyReview} />}
           {ready && !exporting && (
             <FundOverviewPrint
               companyName={companyName}
@@ -195,6 +195,7 @@ export function FundOverview({ companyId, companyName }: Pick<ReportProps, 'comp
           {ready && selected && selectedFund && (
             <FundDetail
               fund={selectedFund}
+              currency={data.currency}
               field={selected.field}
               companyId={companyId}
               filters={applied}

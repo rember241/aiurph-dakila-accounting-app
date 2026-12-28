@@ -10,14 +10,15 @@ function clearTenantScopedQueries(queryClient: QueryClient) {
   queryClient.removeQueries({ queryKey: ['accounts'] })
   queryClient.removeQueries({ queryKey: ['journalEntries'] })
   queryClient.removeQueries({ queryKey: ['company-settings'] })
+  queryClient.removeQueries({ queryKey: ['ledgerCurrency'] })
   queryClient.removeQueries({ queryKey: ['roles'] })
 }
 
-export function useCompleteCompanyOnboardingMutation() {
+export function useCompleteCompanyOnboardingMutation(actorId: number) {
   const qc = useQueryClient()
 
   return useMutation({
-    mutationFn: completeCompanyOnboarding,
+    mutationFn: (input: unknown) => completeCompanyOnboarding(input, actorId),
     onSuccess: () => {
       clearTenantScopedQueries(qc)
       qc.setQueryData<MeResponse>(['auth', 'me'], previous => {

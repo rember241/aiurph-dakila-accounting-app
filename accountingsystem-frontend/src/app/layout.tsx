@@ -1,5 +1,3 @@
-// MUI Imports
-import InitColorSchemeScript from '@mui/material/InitColorSchemeScript'
 import type { Metadata } from 'next'
 
 // Third-party Imports
@@ -9,7 +7,8 @@ import 'react-perfect-scrollbar/dist/css/styles.css'
 import type { ChildrenType } from '@core/types'
 
 // Util Imports
-import { getSystemMode } from '@core/utils/serverHelpers'
+import { getMode } from '@core/utils/serverHelpers'
+import { SystemModeScript } from '@/components/theme/SystemModeScript'
 
 // Style Imports
 import '@/app/globals.css'
@@ -29,17 +28,20 @@ export const metadata: Metadata = {
 const RootLayout = async (props: ChildrenType) => {
   const { children } = props
 
-  // Type guard to ensure lang is a valid Locale
-
-  // Vars
-
-  const systemMode = await getSystemMode()
+  const mode = await getMode()
   const direction = 'ltr'
 
   return (
-    <html id='__next' lang='en' dir={direction} suppressHydrationWarning>
+    <html
+      id='__next'
+      lang='en'
+      dir={direction}
+      data-light={mode === 'light' ? '' : undefined}
+      data-dark={mode === 'dark' ? '' : undefined}
+      suppressHydrationWarning
+    >
       <body className='flex is-full min-bs-full flex-auto flex-col'>
-        <InitColorSchemeScript attribute='data' defaultMode={systemMode} />
+        {mode === 'system' && <SystemModeScript />}
         <QueryProvider>{children}</QueryProvider>
       </body>
     </html>

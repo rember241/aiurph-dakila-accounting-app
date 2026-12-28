@@ -39,6 +39,12 @@ export function cashFlowNeedsReview(data: CashFlowData) {
   )
 }
 
+export function cashFlowStatus(data: CashFlowData & { currencyCode?: 'PHP' | null; currencyReview?: string }) {
+  return data.currencyCode === 'PHP' && !data.currencyReview && !cashFlowNeedsReview(data)
+    ? { label: 'Reconciled', color: 'success' } as const
+    : { label: 'Review required', color: 'warning' } as const
+}
+
 function CashFlowReportView({ data }: { data: CashFlowData }) {
   // Keys of the cash flow lines whose journal entries are currently expanded
   const [expandedLineKeys, setExpandedLineKeys] = useState<Set<string>>(new Set())

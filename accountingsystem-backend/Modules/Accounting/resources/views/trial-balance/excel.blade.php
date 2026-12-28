@@ -11,9 +11,6 @@
     <tr>
         <td colspan="3">{{$dateText}}</td>
     </tr>
-    <tr>
-        <td colspan="3" style="font-style: italic">Amounts in ledger units</td>
-    </tr>
     @include('accounting::currency-review-excel', ['columns' => 3])
     </tbody>
 </table>

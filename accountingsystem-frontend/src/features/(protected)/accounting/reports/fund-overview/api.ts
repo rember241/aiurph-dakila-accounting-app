@@ -97,7 +97,10 @@ export async function fetchOverview(companyId: string, filters: Filters, signal?
 
   if (data.companyId !== companyId) throw new ReportChangedError('Company changed. Generate the report again.')
 
-  return { data, version: snapshot.version, currencyReview: snapshot.currencyReview }
+  data.currency = snapshot.currencyCode ?? 'Ledger units'
+  data.issues = data.issues.filter(issue => issue !== snapshot.currencyReview)
+
+  return { ...snapshot, data }
 }
 
 export async function downloadOverview(companyId: string, filters: Filters, version: string, signal?: AbortSignal) {

@@ -25,6 +25,7 @@ import downloadReport from '@/utils/downloadReport'
 import { accessDenied, reportAccessGuidance, useLedgerReview } from '@/features/(protected)/accounting/reports/useReportAccess'
 import { reportReviewGuidance } from '@/features/(protected)/accounting/reports/report-date-review'
 import { formatReportMoney as formatAmount } from '@/features/(protected)/accounting/reports/report-money'
+import { CurrencyReview } from '@components/app/Accounting/LedgerUnits'
 
 import {
   downloadFundActivity,
@@ -275,7 +276,7 @@ export default function FundSourceActivityDrawer({ fundSource, open, onClose }: 
         {!data && showAll}
         {data && (
           <>
-            {data.currencyReview && <Alert severity='warning'>{data.currencyReview}</Alert>}
+            <CurrencyReview message={data.currencyReview} code={data.currencyCode} />
             <Paper variant='outlined' sx={{ p: 3 }}>
               <Typography variant='subtitle2'>
                 All accounts · {data.totals.entryCount} posted entries · {data.totals.lineCount} lines

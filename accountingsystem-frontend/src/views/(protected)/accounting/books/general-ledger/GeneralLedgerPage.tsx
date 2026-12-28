@@ -21,6 +21,7 @@ import CustomDrawer from '@components/app/Accounting/CustomDrawer'
 import DrawerActions from '@components/app/DrawerActions'
 import { CurrencyReview, NoReportAccounts, ReportNotice, ReportScope, type ReportProps } from '../../reports/ReportScope'
 import ReportSummaryCards from '@components/app/Accounting/ReportSummaryCards'
+import PrintableReportFrame from '@components/app/Accounting/PrintableReportFrame'
 import { formatReportMoney, ReportDecimal } from '@/features/(protected)/accounting/reports/report-money'
 
 function GeneralLedgerPage(props: ReportProps) {
@@ -201,7 +202,43 @@ function LedgerView({
       ) : (
         ledgerData && (
           <Box sx={{ displayPrint: report.ready ? 'block' : 'none' }}>
-            <CurrencyReview message={report.data?.currencyReview} />
+            {report.ready && (
+              <Box sx={{ display: 'none', displayPrint: 'block' }}>
+                <PrintableReportFrame
+                  companyName={companyName}
+                  documentTitle='General Ledger — Account balances'
+                  subtitle={`${periodLabel} · ${report.data?.partial ? 'Selected accounts (partial)' : 'All accounts'}`}
+                >
+                  <CurrencyReview message={report.data?.currencyReview} code={report.data?.currencyCode} />
+                  <Box component='table' sx={{
+                    width: '100%', fontSize: 11, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere',
+                    '& th, & td': { p: 1, textAlign: 'right', verticalAlign: 'top', borderBottom: '1px solid #cbd5e1' },
+                    '& th:first-child': { textAlign: 'left', width: '30%' },
+                    '& tr': { breakInside: 'avoid' }
+                  }}>
+                    <thead><tr><th>Account</th><th>Opening</th><th>Debit</th><th>Credit</th><th>Ending</th></tr></thead>
+                    <tbody>
+                      {ledgerData.map(row => (
+                        <tr key={row.id}>
+                          <th scope='row'>{row.code} · {row.name}</th>
+                          <td>{formatReportMoney(row.openingBalance)}</td>
+                          <td>{formatReportMoney(row.debit)}</td>
+                          <td>{formatReportMoney(row.credit)}</td>
+                          <td>{formatReportMoney(row.balance)}</td>
+                        </tr>
+                      ))}
+                      <tr>
+                        <th scope='row' colSpan={2}>Period totals</th>
+                        <td>{formatReportMoney(ledgerSummary.debit)}</td>
+                        <td>{formatReportMoney(ledgerSummary.credit)}</td>
+                        <td />
+                      </tr>
+                    </tbody>
+                  </Box>
+                </PrintableReportFrame>
+              </Box>
+            )}
+            <CurrencyReview message={report.data?.currencyReview} code={report.data?.currencyCode} />
             <ReportSummaryCards
               loading={false}
               items={[

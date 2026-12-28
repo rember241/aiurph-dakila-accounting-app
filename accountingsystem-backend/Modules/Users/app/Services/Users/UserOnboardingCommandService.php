@@ -11,6 +11,7 @@ use Modules\Accounting\DTO\PeriodManagement\CreateFiscalYearData;
 use Modules\Accounting\Models\PeriodManagement\AccountingPeriod;
 use Modules\Accounting\Models\PeriodManagement\FiscalYear;
 use Modules\Accounting\Services\ChartOfAccounts\BootstrapStarterChartOfAccountsService;
+use Modules\Accounting\Services\LedgerCurrency;
 use Modules\Accounting\Services\PeriodManagement\Commands\CreateFiscalYearHandler;
 use Modules\Users\DTO\Tenants\CreateTenantData;
 use Modules\Users\Models\OrgUnit;
@@ -24,6 +25,7 @@ final class UserOnboardingCommandService
         private readonly TenantCommandService $tenantCommandService,
         private readonly CreateFiscalYearHandler $createFiscalYearHandler,
         private readonly BootstrapStarterChartOfAccountsService $starterChart,
+        private readonly LedgerCurrency $currency,
         private readonly AuditLogService $audit,
         private readonly Request $request,
     ) {}
@@ -37,10 +39,13 @@ final class UserOnboardingCommandService
             );
             $root = $this->createOwnerRoot($user, $tenant, $payload['organization'] ?? []);
 
-            return $this->runInTenantContext($tenant, function () use ($tenant, $root, $payload) {
+            return $this->runInTenantContext($tenant, function () use ($tenant, $root, $payload, $user) {
                 $year = $this->createInitialFiscalYearForTenant($tenant, $payload['fiscal_year']);
                 $mode = $payload['accounts_setup']['mode'] ?? 'empty';
                 $count = $mode === 'generated' ? $this->starterChart->createStarterAccounts() : 0;
+                if (($payload['ledger_currency'] ?? null) === 'PHP') {
+                    $this->currency->confirmForSetup($user, $tenant);
+                }
 
                 return [
                     'tenant' => $tenant,

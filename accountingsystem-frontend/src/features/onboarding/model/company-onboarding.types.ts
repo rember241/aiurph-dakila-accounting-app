@@ -39,6 +39,7 @@ export type CompanyOnboardingFormValues = {
   fiscalYearStartDate: string
   fiscalYearEndDate: string
   accountsSetupMode: 'generated' | 'empty'
+  ledgerCurrency?: 'PHP' | null
 }
 
 export type CompanyOnboardingResponse = {

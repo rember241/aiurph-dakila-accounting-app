@@ -10,11 +10,11 @@ import {
 } from '@/features/(protected)/accounting/reports/income-statement/api/income-statement.api'
 
 async function load(query: GenerateIncomeStatementQuery, context: ReportContext) {
-  const { data, version, currencyReview } = await generateIncomeStatement(query, context)
+  const { data, ...snapshot } = await generateIncomeStatement(query, context)
 
   if (typeof data.isPartial !== 'boolean') throw new Error('Missing statement scope')
 
-  return { data, version, currencyReview }
+  return { data, ...snapshot }
 }
 
 async function download(query: DownloadIncomeStatementQuery, version: string, context: ReportContext) {
