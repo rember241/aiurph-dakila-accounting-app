@@ -54,6 +54,7 @@ class StoreAccountRequest extends FormRequest
     {
         return [
             'code' => ['prohibited'],
+            'expected_code' => ['sometimes', 'required', 'string', 'digits:4'],
             'name' => ['required', 'string', 'max:120'],
             'type' => ['required', Rule::in(['asset', 'liability', 'equity', 'revenue', 'expense'])],
             'account_type_id' => ['required', 'integer', Rule::exists('account_types', 'id')],

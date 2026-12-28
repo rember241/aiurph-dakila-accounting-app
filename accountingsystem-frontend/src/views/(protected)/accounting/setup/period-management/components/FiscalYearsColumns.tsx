@@ -1,200 +1,86 @@
-import Box from '@mui/material/Box'
-import Chip from '@mui/material/Chip'
+import { Chip, Stack } from '@mui/material'
+import { GridActionsCell, type GridColDef } from '@mui/x-data-grid'
 
-import Tooltip from '@mui/material/Tooltip'
-
-import { GridActionsCellItem, type GridColDef } from '@mui/x-data-grid'
-
+import { RegisterButton } from '@components/app/ServerRegister'
 import type { FiscalYear } from '@/features/(protected)/accounting/setup/period-management/models/period-management.types'
+import { canSetCurrent, yearProgress } from '@/features/(protected)/accounting/setup/period-management/utils/closure'
 
-export function getFiscalYearsTableColumns(actions: {
-  onEdit: (row: FiscalYear) => void
-  onDelete: (row: FiscalYear) => void
-  canEditFiscalYears?: boolean
-  canDeleteFiscalYears?: boolean
-}): GridColDef<FiscalYear>[] {
+type Actions = {
+  edit?: (year: FiscalYear) => void
+  current?: (year: FiscalYear) => void
+  remove?: (year: FiscalYear) => void
+}
+
+export default function getFiscalYearsTableColumns({ edit, current, remove }: Actions): GridColDef<FiscalYear>[] {
   const columns: GridColDef<FiscalYear>[] = [
-    {
-      field: '__check__',
-      headerName: '',
-      align: 'center',
-      sortable: false,
-      filterable: false
-    },
-    {
-      field: 'code',
-      headerName: 'CODE',
-      width: 100,
-      sortable: false,
-      filterable: false
-    },
+    { field: 'code', headerName: 'Code', width: 115 },
+    { field: 'name', headerName: 'Fiscal year', flex: 1, minWidth: 180 },
     {
       field: 'status',
-      headerName: 'STATUS',
-      sortable: false,
-      filterable: false,
-      renderCell: params => {
-        const { status } = params.row as FiscalYear
-
-        return (
+      headerName: 'Status',
+      width: 185,
+      renderCell: ({ row }) => (
+        <Stack direction='row' gap={1} alignItems='center'>
           <Chip
-            label={status.toUpperCase()}
-            color={status === 'open' ? 'success' : 'error'}
             size='small'
             variant='tonal'
+            color={row.status === 'open' ? 'success' : 'secondary'}
+            label={row.status === 'open' ? 'Open' : 'Closed'}
           />
-        )
-      }
-    },
-    {
-      field: 'name',
-      headerName: 'NAME',
-      width: 180,
-      flex: 1,
-
-      renderCell: params => {
-        const { is_current, name } = params.row as FiscalYear
-
-        return (
-          <Box display='inline-flex' alignItems='center' gap={2}>
-            {name}
-            <Box display='flex' alignItems='center' gap={2}>
-              <Tooltip
-                color={'warning'}
-                title={
-                  is_current ? 'This period is the current period' : 'This period is locked and cannot be modified'
-                }
-              >
-                <Chip
-                  size='small'
-                  color={is_current ? 'primary' : 'secondary'}
-                  icon={is_current ? <i className='bx-check' style={{ fontSize: 18 }} /> : undefined}
-                  label={is_current ? 'Current' : '-'}
-                  variant='tonal'
-                />
-              </Tooltip>
-            </Box>
-          </Box>
-        )
-      }
+          {row.is_current && <Chip size='small' color='primary' label='Current' />}
+        </Stack>
+      )
     },
     {
       field: 'start_date',
-      headerName: 'YEAR START DATE',
-      width: 100,
-      flex: 1,
-      valueFormatter: value => {
-        const date = new Date(value)
-        const month = date.toLocaleString('en-US', { month: 'long' })
-        const day = date.getDate()
-        const year = date.getFullYear()
-
-        return `${month} ${day}, ${year}`
-      }
+      headerName: 'Start date',
+      width: 130,
+      valueFormatter: (value: string) => value.slice(0, 10)
     },
-
+    { field: 'end_date', headerName: 'End date', width: 130, valueFormatter: (value: string) => value.slice(0, 10) },
     {
-      field: 'end_date',
-      headerName: 'YEAR END DATE',
-      width: 100,
-      flex: 1,
-      valueFormatter: value => {
-        const date = new Date(value)
-        const month = date.toLocaleString('en-US', { month: 'long' })
-        const day = date.getDate()
-        const year = date.getFullYear()
-
-        return `${month} ${day}, ${year}`
-      }
-    },
-
-    {
-      field: 'created_at',
-      headerName: 'CREATED SINCE',
-      width: 150,
-      flex: 1,
-      renderCell: params => {
-        const date = new Date(params.value)
-        const now = new Date()
-        const diff = now.getTime() - date.getTime()
-        const seconds = Math.floor(diff / 1000)
-        const minutes = Math.floor(seconds / 60)
-        const hours = Math.floor(minutes / 60)
-        const days = Math.floor(hours / 24)
-
-        if (days > 0) {
-          return (
-            <Box display='flex' alignItems='center' gap={1}>
-              <i className='bx-time-five w-4 h-4' />
-              {`${days} days ago`}{' '}
-            </Box>
-          )
-        } else if (hours > 0) {
-          return (
-            <Box display='flex' alignItems='center' gap={1}>
-              <i className='bx-time-five w-4 h-4' />
-              {`${hours} hours ago`}{' '}
-            </Box>
-          )
-        } else if (minutes > 0) {
-          return (
-            <Box display='flex' alignItems='center' gap={1}>
-              <i className='bx-time-five w-4 h-4' />
-              {`${minutes} minutes ago`}{' '}
-            </Box>
-          )
-        } else {
-          return (
-            <Box display='flex' alignItems='center' gap={1}>
-              <i className='bx-time-five w-4 h-4' />
-              {`${seconds} seconds ago`}{' '}
-            </Box>
-          )
-        }
-      }
+      field: 'closed_periods_count',
+      headerName: 'Final closes',
+      width: 125,
+      align: 'right',
+      headerAlign: 'right',
+      renderCell: ({ row }) => (yearProgress(row) ? `${row.closed_periods_count}/${row.periods_count}` : 'Unavailable')
     }
   ]
 
-  if (!(actions.canEditFiscalYears ?? true) && !(actions.canDeleteFiscalYears ?? true)) {
-    return columns
-  }
-
-  return [
-    ...columns,
-    {
+  if (edit || remove)
+    columns.push({
       field: 'actions',
-      headerName: 'ACTIONS',
+      headerName: 'Actions',
+      width: 142,
       type: 'actions',
-      renderCell: params => {
-        const row = params.row as FiscalYear
+      renderCell: params => (
+        <GridActionsCell {...params} suppressChildrenValidation>
+          {edit && (
+            <RegisterButton
+              label={`Settings for ${params.row.code}`}
+              icon='cog'
+              onClick={() => edit(params.row)}
+            />
+          )}
+          {current && canSetCurrent(params.row) && (
+            <RegisterButton
+              label={`Set ${params.row.code} current`}
+              icon='check-circle'
+              onClick={() => current(params.row)}
+            />
+          )}
+          {remove && (
+            <RegisterButton
+              label={`Delete ${params.row.code}`}
+              icon='trash'
+              color='error'
+              onClick={() => remove(params.row)}
+            />
+          )}
+        </GridActionsCell>
+      )
+    })
 
-        return [
-          ...((actions.canEditFiscalYears ?? true)
-            ? [
-                <Box key='settings' sx={{ pr: 0 }}>
-                  <GridActionsCellItem
-                    icon={<i className='bx-cog' />}
-                    label='Settings'
-                    onClick={() => actions.onEdit(row)}
-                  />
-                </Box>
-              ]
-            : []),
-          ...((actions.canDeleteFiscalYears ?? true)
-            ? [
-                <Box key='delete' sx={{ pr: 0 }}>
-                  <GridActionsCellItem
-                    icon={<i className='bx bx-trash' />}
-                    label='Delete'
-                    onClick={() => actions.onDelete(row)}
-                  />
-                </Box>
-              ]
-            : [])
-        ]
-      }
-    }
-  ]
+  return columns.map(column => ({ ...column, sortable: false, filterable: false }))
 }
-
-export default getFiscalYearsTableColumns

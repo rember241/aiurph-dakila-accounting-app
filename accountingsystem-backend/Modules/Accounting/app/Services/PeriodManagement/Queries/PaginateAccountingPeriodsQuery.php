@@ -5,6 +5,7 @@ namespace Modules\Accounting\Services\PeriodManagement\Queries;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Modules\Accounting\Models\PeriodManagement\AccountingPeriod;
 use Modules\Accounting\Services\CurrentTenantContext;
+use Modules\Accounting\Services\PeriodManagement\CalendarBounds;
 
 
 /**
@@ -60,6 +61,9 @@ final class PaginateAccountingPeriodsQuery
             });
         }
 
-        return $query->paginate($pageSize);
+        $page = $query->paginate($pageSize);
+        $page->getCollection()->each(CalendarBounds::assertReadable(...));
+
+        return $page;
     }
 }

@@ -17,19 +17,21 @@ class IncomeStatementExport implements FromView, ShouldAutoSize
         private readonly array $totalRevenue,
         private readonly array $totalExpense,
         private readonly array $netTotal,
+        private readonly ?string $currencyReview = null,
     ) {}
 
     public function view(): View
     {
         return view($this->fileType == 'xlsx' ? 'accounting::income-statement.excel' : 'accounting::income-statement.csv',
             [
-                'companyName'     => $this->companyName,
-                'labels'          => $this->labels,
+                'companyName' => $this->companyName,
+                'currencyReview' => $this->currencyReview,
+                'labels' => $this->labels,
                 'revenueAccounts' => $this->revenueAccounts,
                 'expenseAccounts' => $this->expenseAccounts,
-                'totalRevenue'    => $this->totalRevenue,
-                'totalExpense'    => $this->totalExpense,
-                'netTotal'        => $this->netTotal,
+                'totalRevenue' => $this->totalRevenue,
+                'totalExpense' => $this->totalExpense,
+                'netTotal' => $this->netTotal,
             ]
         );
     }

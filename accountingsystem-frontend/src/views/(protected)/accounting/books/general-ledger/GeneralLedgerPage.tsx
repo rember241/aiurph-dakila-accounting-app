@@ -2,94 +2,75 @@
 
 import { useMemo, useState } from 'react'
 
-import { useRouter } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 
-import { Alert, Button, Checkbox, Paper, Stack, Tooltip, Typography } from '@mui/material'
+import { Alert, Box, Button, Paper, Stack, Tooltip, Typography } from '@mui/material'
 
 import type { Dayjs } from 'dayjs'
 import dayjs from 'dayjs'
 
-import { toast, ToastContainer } from 'react-toastify'
-
 import CustomPageHeader from '@components/app/CustomPageHeader'
-import FilterTabs from '@components/app/FilterTabs'
-import {
-  ACCOUNT_FILTERS,
-  getAccountFilterQuery,
-  type AccountFilter
-} from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
+import FilterTabs from '@components/app/Accounting/FilterTabs'
+import { ACCOUNT_FILTERS } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
 import MultipleAccountSelect from '@components/app/Accounting/MultipleAccountSelect'
 import PeriodRangePicker from '@components/app/Accounting/PeriodRangePicker'
 import LedgerAccountsTable from './componenets/LedgerAccountsTable'
-import { useAccountsTreeQuery } from '@/features/(protected)/accounting/setup/chart-of-accounts/api/accounts.queries'
-import { groupAccounts } from '@/utils/journal-entries/groupAccounts'
+import { reportAccounts } from '@/features/(protected)/accounting/reports/report-accounts'
 import { useGeneralLedgerAccountsQuery } from '@/features/(protected)/accounting/books/general-ledger/api/general-ledger.queries'
-import CustomDrawer from '@components/app/CustomDrawer'
-import PromptUserCard from '@components/app/Accounting/PromptUserCard'
-import { useMeQuery } from '@/features/auth/api/auth.queries'
-import SpinnerCard from '@components/app/Accounting/SpinnerCard'
+import CustomDrawer from '@components/app/Accounting/CustomDrawer'
+import DrawerActions from '@components/app/DrawerActions'
+import { CurrencyReview, NoReportAccounts, ReportNotice, ReportScope, type ReportProps } from '../../reports/ReportScope'
 import ReportSummaryCards from '@components/app/Accounting/ReportSummaryCards'
-import { currencyFormatter } from '@/utils/currencyFormatter'
+import { formatReportMoney, ReportDecimal } from '@/features/(protected)/accounting/reports/report-money'
 
-function GeneralLedgerPage() {
-  // Used to redirect to the COA page
-  const router = useRouter()
+function GeneralLedgerPage(props: ReportProps) {
+  const account = useSearchParams().get('account')
+  const all = useMemo(() => reportAccounts(props.accountsData.data), [props.accountsData])
 
+  if (account !== null && !all.some(option => option.id === account)) {
+    return <Alert severity='warning'>This posting account is unavailable. Check the current company and account.</Alert>
+  }
+
+  return <LedgerView key={account} {...props} all={all} account={account} />
+}
+
+function LedgerView({
+  companyId,
+  companyName,
+  all,
+  account
+}: ReportProps & { all: ReturnType<typeof reportAccounts>; account: string | null }) {
   // Filter drawer state
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false)
 
   // Date range and selected accounts
   const [startDate, setStartDate] = useState<Dayjs>(dayjs().startOf('month'))
   const [endDate, setEndDate] = useState<Dayjs>(dayjs().endOf('month'))
-  const [accountFilter, setAccountFilter] = useState<AccountFilter>('')
-  const [selectedAccountIds, setSelectedAccounts] = useState<string[] | null>(null)
-  const [appliedAccountIds, setAppliedAccounts] = useState<string[] | null>(null)
+  const [selectedAccountIds, setSelectedAccounts] = useState<string[] | null>(account ? [account] : null)
+  const dates = { startDate: startDate.format('YYYY-MM-DD'), endDate: endDate.format('YYYY-MM-DD') }
+  const invalidDates = !startDate.isValid() || !endDate.isValid() || startDate.isAfter(endDate, 'day')
+  const report = useGeneralLedgerAccountsQuery(companyId, all, { ...dates, filter: '', accountIds: selectedAccountIds })
+  const { applied, busy: isLedgerDataFetching } = report
+  const accountFilter = applied?.filter ?? ''
+  const accountOptions = report.data?.options ?? all
+  const selectedAccounts = selectedAccountIds ?? accountOptions.map(account => account.id)
 
-  /*
-   * Separate start/end dates used for the sub-header.
-   * These are decoupled from the filter state to avoid updating
-   * the displayed date range before a new report is generated.
-   */
-  const [subHeaderStartDate, setSubHeaderStartDate] = useState<Dayjs>(dayjs().startOf('month'))
-  const [subHeaderEndDate, setSubHeaderEndDate] = useState<Dayjs>(dayjs().endOf('month'))
+  const filterError = invalidDates
+    ? 'Enter valid dates with the start on or before the end.'
+    : !selectedAccounts.length
+      ? 'No accounts have been selected.'
+      : ''
 
-  // TanStack Query to fetch user data
-  const { data: userData } = useMeQuery()
+  const ledgerData = report.data?.rows
+  const subHeaderStartDate = dayjs(applied?.startDate)
+  const subHeaderEndDate = dayjs(applied?.endDate)
 
-  // TanStack Query hook to fetch accounts data
-  const {
-    data: accountsData,
-    isPending: areAccountsFetching,
-    error: accountsError,
-    refetch: fetchAccountOptions
-  } = useAccountsTreeQuery({ ...getAccountFilterQuery(accountFilter), is_posting: true })
+  const handleUpdateDisplay = () => {
+    if (filterError || report.busy) return
 
-  // Group posting accounts by their core types to be used in the account dropdown
-  const accountOptions = useMemo(() => {
-    if (!accountsData?.data.length) return []
-
-    return groupAccounts(accountsData.data)
-  }, [accountsData])
-
-  const accountIds = useMemo(() => accountOptions.map(account => account.id), [accountOptions])
-  const selectedAccounts = selectedAccountIds ?? accountIds
-  const appliedAccounts = appliedAccountIds ?? accountIds
-
-  const reportFilters = {
-    startDate: subHeaderStartDate.format('YYYY-MM-DD'),
-    endDate: subHeaderEndDate.format('YYYY-MM-DD'),
-    accountIds: appliedAccounts
+    setIsDrawerOpen(false)
+    report.submit({ ...dates, filter: accountFilter, accountIds: selectedAccountIds })
   }
-
-  const {
-    data,
-    isPlaceholderData,
-    refetch: fetchLedgerData,
-    error: ledgerError,
-    isFetching: isLedgerDataFetching
-  } = useGeneralLedgerAccountsQuery(reportFilters)
-
-  const ledgerData = isPlaceholderData ? undefined : data
 
   const periodLabel = subHeaderStartDate.isSame(subHeaderEndDate, 'day')
     ? subHeaderStartDate.format('MMM D, YYYY')
@@ -99,47 +80,25 @@ function GeneralLedgerPage() {
     () =>
       (ledgerData ?? []).reduce(
         (summary, account) => ({
-          debit: summary.debit + account.debit,
-          credit: summary.credit + account.credit,
+          debit: summary.debit.plus(account.debit),
+          credit: summary.credit.plus(account.credit),
           transactions: summary.transactions + account.transactions.length
         }),
-        { debit: 0, credit: 0, transactions: 0 }
+        { debit: new ReportDecimal(0), credit: new ReportDecimal(0), transactions: 0 }
       ),
     [ledgerData]
   )
 
-  // Function to handle updating the display
-  const handleUpdateDisplay = async () => {
-    toast.dismiss()
-
-    if (startDate.isAfter(endDate)) toast.error('Start date cannot be set to a time after the end date')
-    else {
-      if (startDate.isSame(subHeaderStartDate) && endDate.isSame(subHeaderEndDate) &&
-          JSON.stringify(selectedAccounts) === JSON.stringify(appliedAccounts)) {
-        await fetchLedgerData()
-      }
-
-      setAppliedAccounts([...selectedAccounts])
-
-      // Update the date ranges in the header
-      setSubHeaderStartDate(startDate)
-      setSubHeaderEndDate(endDate)
-    }
-  }
-
   return (
     <>
-      {/* Toast Notification */}
-      <ToastContainer stacked autoClose={2500} position='top-center' />
-
       {/* General Ledger Header */}
       <CustomPageHeader title='General Ledger' description='View financial transactions across all accounts'>
         {/* Hide buttons if there are no accounts to choose from */}
-        {!areAccountsFetching && accountOptions.length !== 0 && (
-          <Stack gap={2} direction='row' alignItems='center' justifyContent='flex-end'>
+        {accountOptions.length !== 0 && (
+          <Stack gap={2} direction='row' flexWrap='wrap' sx={{ '& .MuiButton-root': { minHeight: 44 } }}>
             {/* Filter Button */}
             <Button
-              disabled={areAccountsFetching || isLedgerDataFetching}
+              disabled={isLedgerDataFetching}
               color='secondary'
               onClick={() => setIsDrawerOpen(true)}
               startIcon={<i className='bx-slider' />}
@@ -148,15 +107,10 @@ function GeneralLedgerPage() {
             </Button>
 
             {/* Update Display Button */}
-            <Tooltip
-              placement='bottom-end'
-              title='No accounts have been selected'
-              disableFocusListener={selectedAccounts.length > 0}
-              disableHoverListener={selectedAccounts.length > 0}
-            >
+            <Tooltip placement='bottom-end' title={filterError}>
               <span>
                 <Button
-                  disabled={areAccountsFetching || isLedgerDataFetching || selectedAccounts.length === 0}
+                  disabled={!!filterError || isLedgerDataFetching}
                   variant='contained'
                   onClick={handleUpdateDisplay}
                 >
@@ -173,30 +127,35 @@ function GeneralLedgerPage() {
           label='Filter ledger accounts'
           value={accountFilter}
           options={ACCOUNT_FILTERS}
+          disabled={isLedgerDataFetching || !all.length || (!applied && invalidDates)}
           onChange={value => {
-            setAccountFilter(value)
             setSelectedAccounts(null)
-            setAppliedAccounts(null)
+            report.submit({
+              startDate: applied?.startDate ?? dates.startDate,
+              endDate: applied?.endDate ?? dates.endDate,
+              filter: value,
+              accountIds: null
+            })
           }}
         />
       </Paper>
 
       {/* Filter Drawer */}
       <CustomDrawer
+        allowDismiss
         width={560}
         title='Filter Options'
         subtitle='Configure date ranges and select accounts'
         open={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
       >
-        <Stack height='100%' sx={{ p: 5 }} alignItems='flex-start' justifyContent='space-between'>
+        <Stack gap={5} sx={{ p: 5, minHeight: '100%' }} justifyContent='space-between'>
           <Stack gap={5} alignItems='flex-start' justifyContent='flex-start'>
             {/* Date Range Picker */}
             <Stack gap={1} width='100%' alignItems='flex-start'>
               <Typography variant='h6'>Date Range</Typography>
               <PeriodRangePicker
-                withLabels={false}
-                disabled={areAccountsFetching || isLedgerDataFetching}
+                disabled={isLedgerDataFetching}
                 startDate={startDate}
                 endDate={endDate}
                 setStartDate={setStartDate}
@@ -205,129 +164,116 @@ function GeneralLedgerPage() {
             </Stack>
 
             {/* Account Selection */}
-            <Stack sx={{ width: '100%' }} gap={1} alignItems='flex-start'>
-              <Typography variant='h6'>Accounts</Typography>
-              <Stack sx={{ width: '100%' }} gap={2} direction='row' alignItems='center'>
-                <MultipleAccountSelect
-                  withLabel={false}
-                  disabled={areAccountsFetching || isLedgerDataFetching}
-                  accounts={accountOptions}
-                  selectedAccounts={selectedAccounts}
-                  setSelectedAccounts={setSelectedAccounts}
-                />
-
-                <Checkbox
-                  checked={selectedAccounts.length === accountOptions.length}
-                  onClick={() =>
-                    selectedAccounts.length === accountOptions.length
-                      ? setSelectedAccounts([])
-                      : setSelectedAccounts(accountOptions.map(account => account.id))
-                  }
-                />
-              </Stack>
-            </Stack>
+            <MultipleAccountSelect
+              disabled={isLedgerDataFetching}
+              accounts={accountOptions}
+              selectedAccounts={selectedAccounts}
+              setSelectedAccounts={setSelectedAccounts}
+            />
+            {filterError && <Alert severity='error'>{filterError}</Alert>}
           </Stack>
 
-          {/* Close Button */}
-          <Button variant='contained' onClick={() => setIsDrawerOpen(false)}>
-            Close
-          </Button>
+          <DrawerActions>
+            <Button color='secondary' onClick={() => setIsDrawerOpen(false)}>
+              Close
+            </Button>
+            <Button
+              variant='contained'
+              disabled={!!filterError || isLedgerDataFetching}
+              onClick={handleUpdateDisplay}
+            >
+              Update
+            </Button>
+          </DrawerActions>
         </Stack>
       </CustomDrawer>
 
-      {areAccountsFetching ? (
-        <>
-          {/* Show spinner if accounts are still being fetched */}
-          <SpinnerCard />
-        </>
-      ) : accountsError ? (
-        <Alert severity='error' action={<Button onClick={() => fetchAccountOptions()}>Retry</Button>}>
-          Unable to load ledger accounts.
-        </Alert>
-      ) : accountOptions.length === 0 && accountFilter ? (
+      {!!all.length && <ReportNotice report={report} />}
+      {!!all.length && report.error && (
+        <Button onClick={report.retry} disabled={report.busy}>
+          Retry ledger request
+        </Button>
+      )}
+      {accountOptions.length === 0 && accountFilter ? (
         <Alert severity='info'>No posting accounts match this filter.</Alert>
       ) : accountOptions.length === 0 ? (
-        <>
-          {/* Prompt user to make an account if no accounts can be selected */}
-          <PromptUserCard
-            icon='bx-book'
-            mainText='No accounts yet'
-            subText='Before we can set up your general ledger, please make sure to create at least one account first.'
-            buttonText='Create Account'
-            buttonAction={() => router.push('/accounting/setup/accounts')}
-          />
-        </>
-      ) : ledgerError ? (
-        <Alert severity='error' action={<Button onClick={() => fetchLedgerData()}>Retry</Button>}>
-          Unable to retrieve the general ledger. Please try again.
-        </Alert>
-      ) : !ledgerData ? (
-        <SpinnerCard />
+        <NoReportAccounts description='Set up at least one posting account to view the general ledger.' />
       ) : (
-        <>
-          <ReportSummaryCards
-            loading={isLedgerDataFetching}
-            items={[
-              {
-                label: 'Posting Accounts',
-                value: ledgerData.length,
-                icon: 'bx-list-ul',
-                tone: 'primary',
-                caption: 'Accounts included in this ledger'
-              },
-              {
-                label: 'Total Debit',
-                value: currencyFormatter.format(ledgerSummary.debit),
-                icon: 'bx-down-arrow-circle',
-                tone: 'info'
-              },
-              {
-                label: 'Total Credit',
-                value: currencyFormatter.format(ledgerSummary.credit),
-                icon: 'bx-up-arrow-circle',
-                tone: 'success'
-              },
-              {
-                label: 'Transactions',
-                value: ledgerSummary.transactions,
-                icon: 'bx-transfer',
-                tone: 'warning'
-              }
-            ]}
-          />
+        ledgerData && (
+          <Box sx={{ displayPrint: report.ready ? 'block' : 'none' }}>
+            <CurrencyReview message={report.data?.currencyReview} />
+            <ReportSummaryCards
+              loading={false}
+              items={[
+                {
+                  label: 'Posting Accounts',
+                  value: ledgerData.length,
+                  icon: 'bx-list-ul',
+                  tone: 'primary',
+                  caption: 'Accounts included in this ledger'
+                },
+                {
+                  label: 'Total Debit',
+                  value: formatReportMoney(ledgerSummary.debit),
+                  icon: 'bx-down-arrow-circle',
+                  tone: 'info'
+                },
+                {
+                  label: 'Total Credit',
+                  value: formatReportMoney(ledgerSummary.credit),
+                  icon: 'bx-up-arrow-circle',
+                  tone: 'success'
+                },
+                {
+                  label: 'Transactions',
+                  value: ledgerSummary.transactions,
+                  icon: 'bx-transfer',
+                  tone: 'warning'
+                }
+              ]}
+            />
 
-          {/* Sub-header */}
-          <Paper variant='outlined' sx={{ mt: 5, mb: 5, p: 5, borderRadius: 3 }}>
-            <Stack
-              direction={{ xs: 'column', sm: 'row' }}
-              gap={2}
-              alignItems={{ sm: 'center' }}
-              justifyContent='space-between'
-            >
-              <Stack alignItems='flex-start' justifyContent='center'>
-                <Typography variant='h6'>Account Transactions</Typography>
+            {/* Sub-header */}
+            <Paper variant='outlined' sx={{ mt: 5, mb: 5, p: 5, borderRadius: 3 }}>
+              <Stack
+                direction={{ xs: 'column', sm: 'row' }}
+                gap={2}
+                alignItems={{ sm: 'center' }}
+                justifyContent='space-between'
+              >
+                <Stack alignItems='flex-start' justifyContent='center'>
+                  <Typography variant='h6'>
+                    Account Transactions{report.data?.partial ? ' — Partial ledger' : ''}
+                  </Typography>
+                  <Typography variant='subtitle2' color='text.secondary'>
+                    {companyName} ·{' '}
+                    {accountFilter
+                      ? ACCOUNT_FILTERS.find(option => option.value === accountFilter)?.label
+                      : report.data?.partial
+                        ? 'Selected accounts'
+                        : 'All Accounts'}
+                  </Typography>
+                </Stack>
                 <Typography variant='subtitle2' color='text.secondary'>
-                  {userData?.user?.company?.name}
+                  {periodLabel}
                 </Typography>
               </Stack>
-              <Typography variant='subtitle2' color='text.secondary'>
-                {periodLabel}
-              </Typography>
-            </Stack>
-          </Paper>
+            </Paper>
 
-          <LedgerAccountsTable
-            key={JSON.stringify([accountFilter, reportFilters])}
-            accounts={ledgerData}
-            loading={isLedgerDataFetching}
-            periodLabel={periodLabel}
-          />
-        </>
+            <LedgerAccountsTable
+              key={JSON.stringify(applied)}
+              accounts={ledgerData}
+              loading={isLedgerDataFetching}
+              stale={!report.ready}
+              periodLabel={periodLabel}
+            />
+          </Box>
+        )
       )}
-
-
     </>
   )
 }
 
-export default GeneralLedgerPage
+export default function GeneralLedgerReport() {
+  return <ReportScope page={GeneralLedgerPage} />
+}

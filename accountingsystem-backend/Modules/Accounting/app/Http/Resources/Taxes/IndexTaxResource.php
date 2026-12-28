@@ -17,7 +17,8 @@ class IndexTaxResource extends JsonResource
             'name' => $this->name,
             'rate' => $this->rate,
             'status' => $this->status,
-            'isUsed' => $this->is_used
+            'isUsed' => (bool) $this->is_used,
+            'journalInputVat' => (bool) $this->journal_input_vat,
         ];
     }
 }

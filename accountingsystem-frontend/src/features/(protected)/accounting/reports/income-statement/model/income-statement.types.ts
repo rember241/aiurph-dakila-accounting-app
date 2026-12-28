@@ -1,4 +1,4 @@
-import type { AccountTransaction } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
+import type { ReportTransaction } from '@/features/(protected)/accounting/reports/report-money'
 
 // Type for the query parameters to generate the income statement report
 export type GenerateIncomeStatementQuery = {
@@ -22,16 +22,17 @@ export type IncomeStatementAccount = {
   type: 'revenue' | 'expense'
   normalBalance: 'debit' | 'credit'
   isContra: boolean
-  balance: number
-  transactions: AccountTransaction[]
-  previousBalances?: number[]
+  balance: string
+  transactions: ReportTransaction<string>[]
+  previousBalances?: string[]
 }
 
 // Shape of the API response when generating the income statement report
 export type GenerateIncomeStatementResponse = {
+  isPartial: boolean
   labels: string[] // Date labels on the report header
   accounts: IncomeStatementAccount[]
-  totalRevenue: number[]
-  totalExpense: number[]
-  netTotal: number[]
+  totalRevenue: string[]
+  totalExpense: string[]
+  netTotal: string[]
 }

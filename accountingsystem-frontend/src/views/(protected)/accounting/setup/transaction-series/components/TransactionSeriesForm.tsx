@@ -19,6 +19,8 @@ import {
 
 import Tooltip from '@mui/material/Tooltip'
 
+import DrawerActions from '@components/app/DrawerActions'
+
 import type {
   JournalNumberColumn,
   JournalNumberFormValues,
@@ -96,15 +98,24 @@ function TransactionSeriesForm({
   }, [journalNumberToEdit, reset])
 
   return (
-    <Stack onSubmit={event => event.preventDefault()} component={'form'} alignItems='stretch' justifyContent='space-between' sx={{ height: '100%', p: 5 }}>
+    <Stack
+      component='form'
+      justifyContent='space-between'
+      sx={{ minHeight: '100%', p: 5, gap: 4 }}
+      onSubmit={handleSubmit(data => {
+        if (!isDirty || isSubmitting) return
+        if (journalNumberToEdit) onEdit(data as JournalNumberSubmitValues)
+        else onCreate(data as JournalNumberSubmitValues)
+      })}
+    >
       {/* Fields */}
       <Stack spacing={5}>
         <Typography variant='h5'>Journal Number Details</Typography>
 
         {/* Journal Number Name */}
         <Stack spacing={2}>
-          <Typography>Transaction Name</Typography>
           <TextField
+            label='Transaction Name'
             placeholder='Enter a transaction name'
             error={!!errors.name}
             disabled={isSubmitting}
@@ -116,7 +127,7 @@ function TransactionSeriesForm({
         {/* Journal Number Prefix */}
         <Stack spacing={2}>
           <Stack direction='row' spacing={2} alignItems='center'>
-            <Typography>Prefix</Typography>
+            <Typography component='label' htmlFor='journal-series-prefix'>Prefix</Typography>
             {!journalNumberToEdit && (
               <Tooltip placement='right' title='Journal numbers have a starting number of 1 by default'>
                 <i className='bx bx-help-circle' />
@@ -128,9 +139,11 @@ function TransactionSeriesForm({
             sx={{ gap: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
           >
             <TextField
+              id='journal-series-prefix'
               sx={{ flex: 1 }}
               error={!!errors.prefix}
               disabled={isSubmitting}
+              slotProps={{ htmlInput: { readOnly: !!journalNumberToEdit?.isUsed } }}
               {...register('prefix')}
               helperText={errors.prefix?.message}
               placeholder='Enter a prefix'
@@ -138,21 +151,25 @@ function TransactionSeriesForm({
             -
             <Tooltip arrow disableInteractive title='Cannot be modified'>
               <span>
-                <TextField sx={{ flex: 1 }} disabled value={numberToShow} />
+                <TextField sx={{ flex: 1 }} label='Next number' disabled value={numberToShow} />
               </span>
             </Tooltip>
           </Stack>
-          <Typography variant='caption'>Must be a unique prefix</Typography>
+          <Typography variant='caption'>
+            {journalNumberToEdit?.isUsed
+              ? 'This prefix is locked. To retire the series, switch it to inactive.'
+              : 'Choose a unique prefix. It cannot change after first use.'}
+          </Typography>
         </Stack>
 
         {/* Journal Number Reset Interval */}
         <Stack spacing={2}>
-          <Typography>Reset Interval</Typography>
+          <Typography id='series-reset-label'>Reset Interval (reference only)</Typography>
           <Controller
             name='resetInterval'
             control={control}
             render={({ field, fieldState }) => (
-              <Select {...field} fullWidth error={!!fieldState.error} disabled={isSubmitting}>
+              <Select {...field} labelId='series-reset-label' fullWidth error={!!fieldState.error} disabled={isSubmitting}>
                 {resetIntervals.map(interval => (
                   <MenuItem key={interval.value} value={interval.value}>
                     {interval.label}
@@ -162,6 +179,8 @@ function TransactionSeriesForm({
             )}
           />
         </Stack>
+
+        <FormHelperText>Automatic resets are inactive. Changing the interval keeps the next number.</FormHelperText>
 
         {/* Journal Number Status */}
         <Controller
@@ -175,7 +194,7 @@ function TransactionSeriesForm({
                 control={
                   <Switch
                     size='medium'
-                    id='tax-status'
+                    id='series-status'
                     checked={field.value === 'active'}
                     onChange={(_, checked) => field.onChange(checked ? 'active' : 'inactive')}
                   />
@@ -188,22 +207,9 @@ function TransactionSeriesForm({
       </Stack>
 
       {/* Buttons */}
-      <Stack spacing={2} direction='row' alignItems='center' justifyContent='start'>
+      <DrawerActions>
         {/* Create/Edit Button */}
-        <Button
-          variant='contained'
-          disabled={!isDirty || isSubmitting}
-          onClick={() =>
-            handleSubmit(
-              data => {
-                journalNumberToEdit
-                  ? onEdit(data as JournalNumberSubmitValues)
-                  : onCreate(data as JournalNumberSubmitValues)
-              },
-              err => console.log(err)
-            )()
-          }
-        >
+        <Button type='submit' variant='contained' disabled={!isDirty || isSubmitting}>
           {journalNumberToEdit ? 'Edit' : 'Create'}
         </Button>
 
@@ -218,7 +224,7 @@ function TransactionSeriesForm({
         >
           {isDirty ? 'Discard' : 'Cancel'}
         </Button>
-      </Stack>
+      </DrawerActions>
     </Stack>
   )
 }

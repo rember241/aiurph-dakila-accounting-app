@@ -1,3 +1,6 @@
+import type { ReportContext } from '../../report-request'
+import { versioned } from '../../report-version'
+import { setupRequest } from '../../../setup/setup-company'
 import { laravelBrowserClient } from '@/lib/axios/auth/laravel-browser-client'
 
 import type {
@@ -9,14 +12,16 @@ import type {
  * Retrieves data for the Cash Flow statement from the backend server
  *
  * @param {CashFlowQuery} query Includes the date ranges
- * @return {Promise<CashFlowData>} The data to be displayed in the report
  */
-export async function fetchCashFlow(query: CashFlowQuery): Promise<CashFlowData> {
+export async function fetchCashFlow(query: CashFlowQuery, { companyId, signal }: ReportContext) {
   const queryString = toQueryString(query)
 
-  const response = await laravelBrowserClient.get(`/api/v1/cash-flow?${queryString}`)
+  const response = await laravelBrowserClient.get<CashFlowData>(
+    `/api/v1/cash-flow?${queryString}`,
+    setupRequest(companyId, signal)
+  )
 
-  return response.data as CashFlowData
+  return versioned(response)
 }
 
 /**

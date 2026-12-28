@@ -7,6 +7,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Modules\Accounting\Models\ChartOfAccounts\Account;
+use Modules\Accounting\Models\JournalEntries\JournalNumber;
+use Modules\Accounting\Models\FundSources\FundSource;
 use Modules\Accounting\Models\JournalEntries\JournalEntry;
 use Modules\Accounting\Models\PeriodManagement\AccountingPeriod;
 use Modules\Accounting\Models\PeriodManagement\FiscalYear;
@@ -73,8 +75,17 @@ class JournalEntriesCompanyScopingApiTest extends TestCase
             'lock_inventory' => false,
         ]);
 
+        $series = JournalNumber::create([
+            'company_id' => $company->getKey(), 'prefix' => 'JE', 'name' => 'Journal',
+            'status' => 'active', 'reset_interval' => 'yearly',
+        ]);
+        $fund = FundSource::create([
+            'company_id' => $company->getKey(), 'name' => 'Operating Cash', 'status' => 'active',
+        ]);
+
         $response = $this->withHeaders($headers)->postJson('/api/v1/journal-entries', [
-            'entryNumber' => 'JE-COMPANY-1',
+            'journalNumberId' => $series->id,
+            'fundSourceId' => $fund->id,
             'date' => '2045-01-10',
             'type' => 'general',
             'referenceNumber' => 'REF-COMPANY-1',
@@ -104,7 +115,8 @@ class JournalEntriesCompanyScopingApiTest extends TestCase
         $this->assertDatabaseHas('journal_entries', [
             'company_id' => $company->getKey(),
             'org_unit_id' => $rootOrgUnit->getKey(),
-            'entry_number' => 'JE-COMPANY-1',
+            'prefix' => 'JE',
+            'entry_number' => 1,
         ]);
     }
 
@@ -120,10 +132,15 @@ class JournalEntriesCompanyScopingApiTest extends TestCase
             'owner_user_id' => $otherOwner->getKey(),
         ]);
 
+        $fundA = FundSource::create(['company_id' => $companyA->id, 'name' => 'Operating Cash', 'status' => 'active']);
+        $fundB = FundSource::create(['company_id' => $companyB->id, 'name' => 'Operating Cash', 'status' => 'active']);
+
         $entryA = JournalEntry::query()->create([
             'company_id' => $companyA->getKey(),
+            'fund_source_id' => $fundA->id,
             'entry_date' => '2046-01-15',
-            'entry_number' => 'JE-A',
+            'prefix' => 'JE',
+            'entry_number' => 1,
             'reference_number' => 'REF-A',
             'type' => 'general',
             'status' => 'draft',
@@ -133,8 +150,10 @@ class JournalEntriesCompanyScopingApiTest extends TestCase
 
         JournalEntry::query()->create([
             'company_id' => $companyB->getKey(),
+            'fund_source_id' => $fundB->id,
             'entry_date' => '2046-01-16',
-            'entry_number' => 'JE-B',
+            'prefix' => 'JE',
+            'entry_number' => 2,
             'reference_number' => 'REF-B',
             'type' => 'general',
             'status' => 'draft',
@@ -148,7 +167,7 @@ class JournalEntriesCompanyScopingApiTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.id', (string) $entryA->getKey())
-            ->assertJsonPath('data.0.companyId', (string) $companyA->getKey());
+            ->assertJsonPath('data.0.referenceNumber', 'REF-A');
     }
 
     /**

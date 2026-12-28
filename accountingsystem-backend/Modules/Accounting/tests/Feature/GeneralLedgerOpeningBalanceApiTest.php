@@ -10,8 +10,6 @@ use Modules\Accounting\Models\ChartOfAccounts\Account;
 use Modules\Accounting\Models\FundSources\FundSource;
 use Modules\Accounting\Models\JournalEntries\JournalEntry;
 use Modules\Accounting\Models\JournalEntries\JournalItem;
-use Modules\Inventory\Models\InventoryItem;
-use Modules\Inventory\Models\InventoryMovement;
 use Modules\Users\Models\Company;
 use Tests\TestCase;
 
@@ -63,7 +61,7 @@ class GeneralLedgerOpeningBalanceApiTest extends TestCase
         }
     }
 
-    public function test_general_ledger_includes_inventory_opening_balance_for_default_stock_account(): void
+    public function test_inactive_stock_account_reconciles_to_trial_balance_without_adding_reconstructed_stock(): void
     {
         [$company, $headers] = $this->actingAsCompanyOwner();
 
@@ -159,49 +157,7 @@ class GeneralLedgerOpeningBalanceApiTest extends TestCase
             'amount' => 20.00,
         ]);
 
-        $openingStockItem = InventoryItem::query()->create([
-            'company_id' => $company->getKey(),
-            'code' => 'INV-OPEN-001',
-            'name' => 'Widget A',
-            'status' => 'active',
-            'unit_of_measure' => 'PCS',
-            'item_type' => 'inventory',
-            'quantity_on_hand' => 5,
-            'cost_price' => 10,
-            'stock_as_of' => '2026-01-15',
-            'created_at' => '2026-01-15 08:00:00',
-            'updated_at' => '2026-02-10 10:00:00',
-        ]);
-
-        InventoryMovement::query()->create([
-            'company_id' => $company->getKey(),
-            'inventory_item_id' => $openingStockItem->getKey(),
-            'movement_type' => 'sales_invoice_issue',
-            'direction' => 'out',
-            'quantity' => 2,
-            'quantity_before' => 7,
-            'quantity_after' => 5,
-            'unit_cost' => 10,
-            'movement_date' => '2026-02-10',
-            'reference_number' => 'SI-1001',
-            'notes' => 'Issued after the opening date.',
-            'occurred_at' => '2026-02-10 10:00:00',
-        ]);
-
-        InventoryItem::query()->create([
-            'company_id' => $company->getKey(),
-            'code' => 'INV-NEW-001',
-            'name' => 'Widget B',
-            'status' => 'active',
-            'unit_of_measure' => 'PCS',
-            'item_type' => 'inventory',
-            'quantity_on_hand' => 3,
-            'cost_price' => 20,
-            'stock_as_of' => '2026-02-12',
-            'created_at' => '2026-02-12 09:00:00',
-            'updated_at' => '2026-02-12 09:00:00',
-        ]);
-
+        $inventoryAssetAccount->update(['status' => 'inactive']);
         $response = $this->withHeaders($headers)->getJson(sprintf(
             '/api/v1/general-ledger/accounts?startDate=%s&endDate=%s&accountIds[]=%s',
             '2026-02-01',
@@ -212,12 +168,19 @@ class GeneralLedgerOpeningBalanceApiTest extends TestCase
         $response->assertOk()
             ->assertJsonCount(1)
             ->assertJsonPath('0.id', (string) $inventoryAssetAccount->getKey())
-            ->assertJsonPath('0.openingBalance', 170)
+            ->assertJsonPath('0.openingBalance', 100)
+            ->assertJsonMissingPath('0.reconstructedInventoryOpening')
             ->assertJsonPath('0.debit', 20)
             ->assertJsonPath('0.credit', 0)
-            ->assertJsonPath('0.balance', 190)
+            ->assertJsonPath('0.balance', 120)
             ->assertJsonPath('0.transactions.0.journalNumber', 'JE-0002')
-            ->assertJsonPath('0.transactions.0.balance', 190);
+            ->assertJsonPath('0.transactions.0.balance', 120);
+
+        $trial = collect($this->getJson('/api/v1/trial-balance?date=2026-02-28')->assertOk()->json());
+        $this->assertSame(120, $trial->firstWhere('id', $inventoryAssetAccount->id)['debit']);
+        $this->assertSame(120, $trial->sum('credit'));
+        $this->assertDatabaseCount('journal_entries', 2);
+        $this->assertDatabaseCount('journal_items', 4);
     }
 
     /**

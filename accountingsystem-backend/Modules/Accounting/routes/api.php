@@ -1,6 +1,8 @@
 <?php
 
+use App\Http\Middleware\FinancialReadSnapshot;
 use Illuminate\Support\Facades\Route;
+use Modules\Accounting\Http\Controllers\Api\AccountingDashboardController;
 use Modules\Accounting\Http\Controllers\Api\BalanceSheet\BalanceSheetController;
 use Modules\Accounting\Http\Controllers\Api\CashFlow\CashFlowController;
 use Modules\Accounting\Http\Controllers\Api\ChartOfAccounts\ChartOfAccountsController;
@@ -8,6 +10,7 @@ use Modules\Accounting\Http\Controllers\Api\ChartOfAccounts\ChartOfAccountsLooku
 use Modules\Accounting\Http\Controllers\Api\Cheques\ChequeBookController;
 use Modules\Accounting\Http\Controllers\Api\Cheques\ChequeDisbursementController;
 use Modules\Accounting\Http\Controllers\Api\Cheques\ChequeTemplateController;
+use Modules\Accounting\Http\Controllers\Api\FundSources\FundOverviewController;
 use Modules\Accounting\Http\Controllers\Api\FundSources\FundSourceController;
 use Modules\Accounting\Http\Controllers\Api\GeneralLedger\GeneralLedgerController;
 use Modules\Accounting\Http\Controllers\Api\IncomeStatement\IncomeStatementController;
@@ -18,6 +21,7 @@ use Modules\Accounting\Http\Controllers\Api\PeriodManagement\FiscalYearControlle
 use Modules\Accounting\Http\Controllers\Api\Settings\AccountingDefaultsController;
 use Modules\Accounting\Http\Controllers\Api\Taxes\TaxController;
 use Modules\Accounting\Http\Controllers\Api\TrialBalance\TrialBalanceController;
+use Modules\Accounting\Http\Middleware\EnsureReportableLedger;
 
 /*
 |--------------------------------------------------------------------------
@@ -37,25 +41,33 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
     Route::get('account-types/{accountType}/detail-types', [ChartOfAccountsLookupController::class, 'detailTypes']);
 
     Route::middleware(['company.context', 'company.access'])->group(function () {
-        Route::get('accounting/dashboard', \Modules\Accounting\Http\Controllers\Api\AccountingDashboardController::class)->middleware('company.ability:accounting.read');
-
         // Company-scoped accounting setup and ledgers. These endpoints assume
         // `company.context` already resolved the single company for the user.
-        Route::get('accounting/settings/defaults', [AccountingDefaultsController::class, 'index'])->middleware('company.ability:accounting.read');
-        Route::patch('accounting/settings/defaults', [AccountingDefaultsController::class, 'update'])->middleware('company.ability:accounting.write');
+        Route::get('accounting/settings/defaults', [AccountingDefaultsController::class, 'index'])->middleware(['company.ability:accounting.read', FinancialReadSnapshot::class]);
+        // A successful PATCH returns the full set of defaults, including unchanged accounts.
+        Route::patch('accounting/settings/defaults', [AccountingDefaultsController::class, 'update'])
+            ->middleware(['company.ability:accounting.read', 'company.ability:accounting.write']);
 
+        Route::get('accounts/code-preview', [ChartOfAccountsController::class, 'previewCode'])->middleware('company.ability:accounting.create');
         Route::get('accounts/stats', [ChartOfAccountsController::class, 'stats'])->middleware('company.ability:accounting.read');
-        Route::get('accounts', [ChartOfAccountsController::class, 'index'])->middleware('company.ability:accounting.read,journal.read,sales.read');
+        Route::get('accounts', [ChartOfAccountsController::class, 'index'])->middleware('company.ability:accounting.read,journal.read');
         Route::post('accounts', [ChartOfAccountsController::class, 'store'])->middleware('company.ability:accounting.create');
         Route::put('accounts/{account}', [ChartOfAccountsController::class, 'update'])->middleware('company.ability:accounting.write');
         Route::delete('accounts/{account}', [ChartOfAccountsController::class, 'destroy'])->middleware('company.ability:accounting.delete');
 
-        Route::get('taxes', [TaxController::class, 'index'])->middleware('company.ability:accounting.read,journal.read,sales.read');
+        Route::get('taxes', [TaxController::class, 'index'])->middleware('company.ability:accounting.read,journal.read');
         Route::post('taxes', [TaxController::class, 'store'])->middleware('company.ability:accounting.create');
         Route::patch('taxes/{tax}', [TaxController::class, 'update'])->middleware('company.ability:accounting.write');
         Route::delete('taxes/{tax}', [TaxController::class, 'destroy'])->middleware('company.ability:accounting.delete');
 
         Route::get('fund-sources', [FundSourceController::class, 'index'])->middleware('company.ability:accounting.read,journal.read');
+        Route::get('fund-sources/{fundSource}/activity', [FundSourceController::class, 'activity'])
+            ->middleware(['company.ability:accounting.read,journal.read', FinancialReadSnapshot::class, EnsureReportableLedger::class.':date_to'])
+            ->withTrashed();
+        Route::get('fund-sources/{fundSource}/activity/accounts.csv', [FundSourceController::class, 'activityCsv'])
+            ->middleware(['company.ability:accounting.read,journal.read', FinancialReadSnapshot::class, EnsureReportableLedger::class.':date_to'])
+            ->withTrashed()
+            ->name('fund-sources.activity.csv');
         Route::post('fund-sources', [FundSourceController::class, 'store'])->middleware('company.ability:accounting.create');
         Route::patch('fund-sources/{fundSource}', [FundSourceController::class, 'update'])->middleware('company.ability:accounting.write');
         Route::delete('fund-sources/{fundSource}', [FundSourceController::class, 'destroy'])->middleware('company.ability:accounting.delete');
@@ -65,10 +77,13 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
         Route::patch('journal-numbers/{journalNumber}', [JournalNumberController::class, 'update'])->middleware('company.ability:accounting.write');
         Route::delete('journal-numbers/{journalNumber}', [JournalNumberController::class, 'destroy'])->middleware('company.ability:accounting.delete');
 
-        Route::get('journal-entries', [JournalEntryController::class, 'index'])->middleware('company.ability:journal.read');
-        Route::get('journal-entries/{journalEntry}/edit', [JournalEntryController::class, 'fetchEntryForEdit'])->middleware('company.ability:journal.read');
+        Route::get('journal-entries', [JournalEntryController::class, 'index'])->middleware(['company.ability:journal.read', FinancialReadSnapshot::class]);
+        Route::get('journal-entries/{journalEntry}', [JournalEntryController::class, 'show'])
+            ->whereUuid('journalEntry')->middleware(['company.ability:journal.read', FinancialReadSnapshot::class]);
+        Route::get('journal-entries/{journalEntry}/edit', [JournalEntryController::class, 'fetchEntryForEdit'])->middleware(['company.ability:journal.read', FinancialReadSnapshot::class]);
         Route::post('journal-entries', [JournalEntryController::class, 'store'])->middleware('company.ability:journal.create');
-        Route::patch('journal-entries/{journalEntry}', [JournalEntryController::class, 'update'])->middleware('company.ability:journal.write,accounting.write');
+        Route::patch('journal-entries/{journalEntry}', [JournalEntryController::class, 'update'])
+            ->whereUuid('journalEntry')->middleware('company.ability:journal.write,accounting.write');
         Route::patch('journal-entries/{journalEntry}/post', [JournalEntryController::class, 'postEntry'])->middleware('company.ability:journal.write,accounting.write');
         Route::patch('journal-entries/{journalEntry}/void', [JournalEntryController::class, 'voidEntry'])->middleware('company.ability:journal.write,accounting.write');
 
@@ -88,14 +103,26 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
             Route::post('cheque-disbursements/{cheque}/void', [ChequeDisbursementController::class, 'void'])->middleware('company.ability:journal.write,accounting.write');
         }
 
-        Route::get('general-ledger/accounts', [GeneralLedgerController::class, 'fetchAccounts'])->middleware('company.ability:accounting.read');
-        Route::get('trial-balance', [TrialBalanceController::class, 'generate'])->middleware('company.ability:accounting.read');
-        Route::get('trial-balance/download', [TrialBalanceController::class, 'download'])->middleware('company.ability:accounting.read');
-        Route::get('income-statement', [IncomeStatementController::class, 'generate'])->middleware('company.ability:accounting.read');
-        Route::get('income-statement/download', [IncomeStatementController::class, 'download'])->middleware('company.ability:accounting.read');
-        Route::get('balance-sheet', [BalanceSheetController::class, 'generate'])->middleware('company.ability:accounting.read');
-        Route::get('balance-sheet/download', [BalanceSheetController::class, 'download'])->middleware('company.ability:accounting.read');
-        Route::get('cash-flow', [CashFlowController::class, 'generate'])->middleware('company.ability:accounting.read');
+        Route::middleware(['company.ability:accounting.read', FinancialReadSnapshot::class])->group(function () {
+            Route::middleware(EnsureReportableLedger::class.':date_to')->group(function () {
+                Route::get('fund-overview', [FundOverviewController::class, 'generate']);
+                Route::get('fund-overview/download', [FundOverviewController::class, 'download']);
+                Route::get('fund-overview/lines', [FundOverviewController::class, 'lines']);
+            });
+            Route::middleware(EnsureReportableLedger::class.':date')->group(function () {
+                Route::get('accounting/dashboard', AccountingDashboardController::class);
+                Route::get('trial-balance', [TrialBalanceController::class, 'generate']);
+                Route::get('trial-balance/download', [TrialBalanceController::class, 'download']);
+                Route::get('balance-sheet', [BalanceSheetController::class, 'generate']);
+                Route::get('balance-sheet/download', [BalanceSheetController::class, 'download']);
+            });
+            Route::middleware(EnsureReportableLedger::class.':endDate')->group(function () {
+                Route::get('general-ledger/accounts', [GeneralLedgerController::class, 'fetchAccounts']);
+                Route::get('income-statement', [IncomeStatementController::class, 'generate']);
+                Route::get('income-statement/download', [IncomeStatementController::class, 'download']);
+                Route::get('cash-flow', [CashFlowController::class, 'generate']);
+            });
+        });
 
         Route::prefix('accounting/period-management')->group(function () {
             Route::get('fiscal-years', [FiscalYearController::class, 'index'])->middleware('company.ability:period.read');

@@ -18,13 +18,15 @@ import {
 } from '@mui/material'
 import type { SelectChangeEvent } from '@mui/material/Select'
 
-import CustomDrawer from '@components/app/CustomDrawer'
+import CustomDrawer from '@components/app/Accounting/CustomDrawer'
+import DrawerActions from '@components/app/DrawerActions'
 import PeriodRangePicker from '@components/app/Accounting/PeriodRangePicker'
 
 type CashFlowComparisonMode = 'previous_period' | 'previous_year' | 'custom'
 
 type CashFlowFiltersDrawerProps = {
   open: boolean
+  datesValid: boolean
   disabled: boolean
   startDate: Dayjs
   endDate: Dayjs
@@ -50,6 +52,7 @@ type CashFlowFiltersDrawerProps = {
  * period-range-specific workflow cash flow needs.
  */
 function CashFlowFiltersDrawer({
+  datesValid,
   open,
   disabled,
   startDate,
@@ -73,18 +76,18 @@ function CashFlowFiltersDrawer({
 
   return (
     <CustomDrawer
+      allowDismiss
       width={560}
       title='Filter Options'
       subtitle='Configure the report period and comparison settings'
       open={open}
       onClose={onClose}
     >
-      <Stack height='100%' width='100%' sx={{ p: 5 }} alignItems='flex-start' justifyContent='space-between'>
+      <Stack gap={4} sx={{ p: 5, minHeight: '100%' }} justifyContent='space-between'>
         <Stack gap={5} width='100%' alignItems='flex-start' justifyContent='flex-start'>
           <Stack gap={1} width='100%' alignItems='flex-start'>
             <Typography variant='h6'>Current Period</Typography>
             <PeriodRangePicker
-              withLabels={false}
               disabled={disabled}
               startDate={startDate}
               endDate={endDate}
@@ -135,7 +138,6 @@ function CashFlowFiltersDrawer({
                   <Stack gap={1} width='100%' alignItems='flex-start'>
                     <Typography variant='h6'>Comparison Period</Typography>
                     <PeriodRangePicker
-                      withLabels={false}
                       disabled={disabled}
                       startDate={comparisonStartDate}
                       endDate={comparisonEndDate}
@@ -155,7 +157,15 @@ function CashFlowFiltersDrawer({
           </Stack>
         </Stack>
 
-        <Stack direction='row' gap={2} justifyContent='flex-start' alignItems='center'>
+        {!datesValid && (
+          <Typography role='alert' color='error'>
+            Check the start and end dates.
+          </Typography>
+        )}
+        <DrawerActions>
+          <Button color='secondary' onClick={onClose}>
+            Close
+          </Button>
           <Button
             color='primary'
             variant='contained'
@@ -163,15 +173,11 @@ function CashFlowFiltersDrawer({
               onClose()
               onGenerate()
             }}
-            disabled={disabled}
+            disabled={disabled || !datesValid}
           >
             Generate
           </Button>
-
-          <Button variant='outlined' color='secondary' onClick={onClose}>
-            Close
-          </Button>
-        </Stack>
+        </DrawerActions>
       </Stack>
     </CustomDrawer>
   )

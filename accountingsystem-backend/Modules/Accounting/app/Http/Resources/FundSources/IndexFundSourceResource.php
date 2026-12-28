@@ -16,7 +16,8 @@ class IndexFundSourceResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'status' => $this->status,
-            'isUsed' => $this->is_used
+            'isUsed' => $this->is_used,
+            'usageCount' => (int) ($this->journal_entries_count ?? 0)
         ];
     }
 }

@@ -18,7 +18,8 @@ class TrialBalanceExport implements FromView, ShouldAutoSize
         private readonly mixed $revenueAccounts,
         private readonly mixed $expenseAccounts,
         private readonly string $totalDebit,
-        private readonly string $totalCredit
+        private readonly string $totalCredit,
+        private readonly ?string $currencyReview = null,
     )
     {}
 
@@ -27,6 +28,7 @@ class TrialBalanceExport implements FromView, ShouldAutoSize
         return view($this->fileType === 'xlsx' ? 'accounting::trial-balance.excel' : 'accounting::trial-balance.csv',
             [
                 'companyName' => $this->companyName,
+                'currencyReview' => $this->currencyReview,
                 'dateText' => $this->dateText,
                 'assetAccounts' => $this->assetAccounts,
                 'liabilityAccounts' => $this->liabilityAccounts,

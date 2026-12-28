@@ -1,53 +1,24 @@
 <table>
     <thead>
-        <tr>
-            <th>Account Name</th>
-            <th>Account Type</th>
-            <th>Debit</th>
-            <th>Credit</th>
-        </tr>
+        <tr><th>Account Name</th><th>Account Type</th><th>Debit</th><th>Credit</th><th>Cutoff{{ !empty($currencyReview) ? " - $currencyReview" : '' }}</th></tr>
     </thead>
-
     <tbody>
-    @foreach($assetAccounts as $account)
-        <tr>
-            <td>{{ $account['name'] }}</td>
-            <td>Asset</td>
-            <td>{{ $account['debit'] }}</td>
-            <td>{{ $account['credit'] }}</td>
-        </tr>
+    @foreach([$assetAccounts, $liabilityAccounts, $equityAccounts, $revenueAccounts, $expenseAccounts] as $accounts)
+        @foreach($accounts as $account)
+            <tr>
+                <td data-type="s">{{ \Modules\Accounting\Exports\CsvLabel::escape($account['name']) }}</td>
+                <td>{{ ucfirst($account['type']) }}</td>
+                <td data-type="s">{{ $account['debit'] }}</td>
+                <td data-type="s">{{ $account['credit'] }}</td>
+                <td>{{ $dateText }}</td>
+            </tr>
+        @endforeach
     @endforeach
-    @foreach($liabilityAccounts as $account)
-        <tr>
-            <td>{{ $account['name'] }}</td>
-            <td>Liability</td>
-            <td>{{ $account['debit'] }}</td>
-            <td>{{ $account['credit'] }}</td>
-        </tr>
-    @endforeach
-    @foreach($equityAccounts as $account)
-        <tr>
-            <td>{{ $account['name'] }}</td>
-            <td>Equity</td>
-            <td>{{ $account['debit'] }}</td>
-            <td>{{ $account['credit'] }}</td>
-        </tr>
-    @endforeach
-    @foreach($revenueAccounts as $account)
-        <tr>
-            <td>{{ $account['name'] }}</td>
-            <td>Revenue</td>
-            <td>{{ $account['debit'] }}</td>
-            <td>{{ $account['credit'] }}</td>
-        </tr>
-    @endforeach
-    @foreach($expenseAccounts as $account)
-        <tr>
-            <td>{{ $account['name'] }}</td>
-            <td>Expense</td>
-            <td>{{ $account['debit'] }}</td>
-            <td>{{ $account['credit'] }}</td>
-        </tr>
-    @endforeach
+    <tr>
+        <td>Total</td><td></td>
+        <td data-type="s">{{ $totalDebit }}</td>
+        <td data-type="s">{{ $totalCredit }}</td>
+        <td>{{ $dateText }}</td>
+    </tr>
     </tbody>
 </table>

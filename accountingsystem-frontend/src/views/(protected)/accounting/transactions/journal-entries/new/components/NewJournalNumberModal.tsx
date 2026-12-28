@@ -1,11 +1,6 @@
 import {
   Box,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
   DialogContentText,
-  DialogTitle,
   FormControlLabel,
   FormHelperText,
   MenuItem,
@@ -18,6 +13,8 @@ import {
 import { Controller, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 
+import { QuickSetupDialog } from './QuickSetupDialog'
+
 import type {
   JournalNumberFormValues,
   JournalNumberSubmitValues
@@ -29,7 +26,7 @@ import { CreateJournalNumberSchema } from '@/features/(protected)/accounting/set
 interface ModalProps {
   open: boolean
   onClose: () => void
-  onSubmit: (newJournalNumber: JournalNumberSubmitValues) => void
+  onSubmit: (newJournalNumber: JournalNumberSubmitValues) => void | Promise<void>
   isSubmitting: boolean
 }
 
@@ -71,129 +68,116 @@ function NewJournalNumberModal({ open, onClose, onSubmit, isSubmitting }: ModalP
     control,
     register,
     handleSubmit,
-    formState: { errors, isDirty }
+    formState: { errors, isDirty, isSubmitting: validating }
   } = useForm<JournalNumberFormValues>({
     resolver: zodResolver(CreateJournalNumberSchema),
     defaultValues: defaultValues
   })
 
   return (
-    <Dialog fullWidth maxWidth='sm' open={open} onClose={onClose}>
-      <DialogTitle>Add New Journal Number</DialogTitle>
+    <QuickSetupDialog
+      title='Add New Journal Number'
+      open={open}
+      dirty={isDirty}
+      submitting={isSubmitting || validating}
+      reset={reset}
+      close={onClose}
+      submit={handleSubmit(data => onSubmit(data as JournalNumberSubmitValues))}
+    >
+      <Stack
+        gap={5}
+        onSubmit={event => event.preventDefault()}
+        component={'form'}
+        alignItems='stretch'
+        justifyContent='flex-start'
+      >
+        {/* Journal Number Name */}
+        <Stack gap={2}>
+          <DialogContentText>Transaction Name</DialogContentText>
+          <TextField
+            placeholder='Enter a transaction name'
+            error={!!errors.name}
+            disabled={isSubmitting || validating}
+            {...register('name')}
+            helperText={errors.name?.message}
+          />
+        </Stack>
 
-      {/* Fields */}
-      <DialogContent>
-        <Stack gap={5} onSubmit={event => event.preventDefault()} component={'form'} alignItems='stretch' justifyContent='flex-start'>
-          {/* Journal Number Name */}
-          <Stack gap={2}>
-            <DialogContentText>Transaction Name</DialogContentText>
-            <TextField
-              placeholder='Enter a transaction name'
-              error={!!errors.name}
-              disabled={isSubmitting}
-              {...register('name')}
-              helperText={errors.name?.message}
-            />
-          </Stack>
-
-          {/* Prefix */}
-          <Stack gap={2}>
-            <Stack gap={2} direction='row' alignItems='center'>
-              <DialogContentText>Prefix</DialogContentText>
-              <Tooltip
-                placement='right'
-                disableInteractive
-                title='Journal numbers have a starting number of 1 by default'
-              >
-                <i className='bx bx-help-circle' />
-              </Tooltip>
-            </Stack>
-
-            <Stack
-              direction='row'
-              sx={{ gap: 2, direction: 'row', alignItems: 'center', justifyContent: 'flex-start' }}
+        {/* Prefix */}
+        <Stack gap={2}>
+          <Stack gap={2} direction='row' alignItems='center'>
+            <DialogContentText>Prefix</DialogContentText>
+            <Tooltip
+              placement='right'
+              disableInteractive
+              title='Journal numbers have a starting number of 1 by default'
             >
-              <TextField
-                fullWidth
-                error={!!errors.prefix}
-                disabled={isSubmitting}
-                {...register('prefix')}
-                helperText={errors.prefix?.message}
-                placeholder='Enter a prefix'
-              />
-              -
-              <Tooltip arrow disableInteractive title='Cannot be modified'>
-                <span>
-                  <TextField disabled value='0001' />
-                </span>
-              </Tooltip>
-            </Stack>
-
-            <DialogContentText variant='caption'>Must be a unique prefix</DialogContentText>
+              <i className='bx bx-help-circle' />
+            </Tooltip>
           </Stack>
 
-          {/* Reset Interval */}
-          <Stack gap={2}>
-            <DialogContentText>Reset Interval</DialogContentText>
-            <Controller
-              name='resetInterval'
-              control={control}
-              render={({ field, fieldState }) => (
-                <Select {...field} fullWidth error={!!fieldState.error} disabled={isSubmitting}>
-                  {resetIntervals.map(interval => (
-                    <MenuItem key={interval.value} value={interval.value}>
-                      {interval.label}
-                    </MenuItem>
-                  ))}
-                </Select>
-              )}
+          <Stack direction='row' sx={{ gap: 2, direction: 'row', alignItems: 'center', justifyContent: 'flex-start' }}>
+            <TextField
+              fullWidth
+              error={!!errors.prefix}
+              disabled={isSubmitting || validating}
+              {...register('prefix')}
+              helperText={errors.prefix?.message}
+              placeholder='Enter a prefix'
             />
+            -
+            <Tooltip arrow disableInteractive title='Cannot be modified'>
+              <span>
+                <TextField disabled value='0001' />
+              </span>
+            </Tooltip>
           </Stack>
 
-          {/* Status */}
+          <DialogContentText variant='caption'>Must be a unique prefix</DialogContentText>
+        </Stack>
+
+        {/* Reset Interval */}
+        <Stack gap={2}>
+          <DialogContentText>Reset Interval</DialogContentText>
           <Controller
-            name='status'
+            name='resetInterval'
             control={control}
-            render={({ field }) => (
-              <Box>
-                <FormControlLabel
-                  disabled={isSubmitting}
-                  label={`${field.value === 'active' ? 'Active' : 'Inactive'} Journal Number`}
-                  control={
-                    <Switch
-                      size='medium'
-                      id='tax-status'
-                      checked={field.value === 'active'}
-                      onChange={(_, checked) => field.onChange(checked ? 'active' : 'inactive')}
-                    />
-                  }
-                />
-                <FormHelperText>Inactive journal numbers cannot be used when creating journal entries</FormHelperText>
-              </Box>
+            render={({ field, fieldState }) => (
+              <Select {...field} fullWidth error={!!fieldState.error} disabled={isSubmitting || validating}>
+                {resetIntervals.map(interval => (
+                  <MenuItem key={interval.value} value={interval.value}>
+                    {interval.label}
+                  </MenuItem>
+                ))}
+              </Select>
             )}
           />
         </Stack>
-      </DialogContent>
 
-      {/* Buttons */}
-      <DialogActions>
-        {/* Close Button */}
-        <Button
-          color={isDirty ? 'error' : 'secondary'}
-          onClick={() => {
-            onClose()
-            reset()
-          }}
-        >
-          {isDirty ? 'Discard' : 'Close'}
-        </Button>
-
-        {/* Add Button */}
-        <Button variant='contained' onClick={() => handleSubmit(data => onSubmit(data as JournalNumberSubmitValues))()}>
-          Add
-        </Button>
-      </DialogActions>
-    </Dialog>
+        {/* Status */}
+        <Controller
+          name='status'
+          control={control}
+          render={({ field }) => (
+            <Box>
+              <FormControlLabel
+                disabled={isSubmitting || validating}
+                label={`${field.value === 'active' ? 'Active' : 'Inactive'} Journal Number`}
+                control={
+                  <Switch
+                    size='medium'
+                    id='tax-status'
+                    checked={field.value === 'active'}
+                    onChange={(_, checked) => field.onChange(checked ? 'active' : 'inactive')}
+                  />
+                }
+              />
+              <FormHelperText>Inactive journal numbers cannot be used when creating journal entries</FormHelperText>
+            </Box>
+          )}
+        />
+      </Stack>
+    </QuickSetupDialog>
   )
 }
 

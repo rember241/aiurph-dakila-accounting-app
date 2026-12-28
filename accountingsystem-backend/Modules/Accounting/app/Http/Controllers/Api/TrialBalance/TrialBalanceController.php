@@ -3,13 +3,9 @@
 namespace Modules\Accounting\Http\Controllers\Api\TrialBalance;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
+use Modules\Accounting\Exports\ReportSnapshot;
 use Modules\Accounting\Http\Requests\TrialBalance\DownloadTrialBalanceRequest;
 use Modules\Accounting\Http\Requests\TrialBalance\GenerateTrialBalanceRequest;
-use Modules\Accounting\Models\ChartOfAccounts\Account;
-use Modules\Accounting\Models\JournalEntries\JournalItem;
-use Modules\Accounting\Services\CurrentTenantContext;
 use Modules\Accounting\Services\TrialBalance\TrialBalanceQueryService;
 
 class TrialBalanceController extends Controller
@@ -28,12 +24,12 @@ class TrialBalanceController extends Controller
         $params = $request->validated();
         $accounts = $this->trialBalanceService->generateReport($params);
 
-        return response()->json($accounts);
+        return ReportSnapshot::response(TrialBalanceQueryService::class, $params, $accounts);
     }
 
     public function download(DownloadTrialBalanceRequest $request)
     {
         $params = $request->validated();
-        return $this->trialBalanceService->downloadReport($params);
+        return ReportSnapshot::download($this->trialBalanceService->downloadReport($params));
     }
 }

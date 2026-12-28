@@ -1,129 +1,103 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import {
-  createFiscalYear,
-  deleteFiscalYear,
-  fetchPeriodManagementKpi,
-  fetchAccountingPeriods,
-  fetchFiscalYears,
-  getCurrentFiscalYear,
-  setCurrentFiscalYear,
-  updateFiscalYear,
-  transitionAccountingPeriodStatus
-} from './period-management.api'
-
+import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
+import { useSetupReadCompanyId } from '../../setup-company'
+import * as api from './period-management.api'
 import type {
   AccountingPeriodsQuery,
   FiscalYearsQuery,
-  UpdateFiscalYearPayload,
-  TransitionPeriodStatusPayload
-} from '@/features/(protected)/accounting/setup/period-management/models/period-management.types'
+  TransitionPeriodStatusPayload,
+  UpdateFiscalYearPayload
+} from '../models/period-management.types'
 
-// Fiscal Year Mutations
-export function useFiscalYearsQuery(query: FiscalYearsQuery) {
+function usePeriodScope() {
+  const companyId = useSetupReadCompanyId([APP_ABILITIES.periodRead])
+
+  return {
+    companyId,
+    key: ['period-management', companyId],
+    enabled: Boolean(companyId),
+    staleTime: 10000,
+    retry: false
+  }
+}
+
+export function useFiscalYearsQuery(query: FiscalYearsQuery, enabled = true) {
+  const scope = usePeriodScope()
+
   return useQuery({
-    queryKey: ['period-management', 'fiscal-years', query],
-    queryFn: () => fetchFiscalYears(query),
-    placeholderData: prev => prev,
-    staleTime: 10_000
+    ...scope,
+    queryKey: [...scope.key, 'fiscal-years', query],
+    queryFn: ({ signal }) => api.fetchFiscalYears(query, scope.companyId, signal),
+    enabled: scope.enabled && enabled
   })
 }
 
 export function useGetCurrentFiscalYearQuery() {
+  const scope = usePeriodScope()
+
   return useQuery({
-    queryKey: ['period-management', 'fiscal-years', 'current'],
-    queryFn: () => getCurrentFiscalYear(),
-    placeholderData: prev => prev,
-    staleTime: 10_000
+    ...scope,
+    queryKey: [...scope.key, 'fiscal-years', 'current'],
+    queryFn: ({ signal }) => api.getCurrentFiscalYear(scope.companyId, signal)
   })
 }
 
 export function usePeriodManagementKpiQuery() {
+  const scope = usePeriodScope()
+
   return useQuery({
-    queryKey: ['period-management', 'kpi'],
-    queryFn: () => fetchPeriodManagementKpi(),
-    placeholderData: prev => prev,
-    staleTime: 10_000
+    ...scope,
+    queryKey: [...scope.key, 'kpi'],
+    queryFn: ({ signal }) => api.fetchPeriodManagementKpi(scope.companyId, signal)
+  })
+}
+
+export function useAccountingPeriodsQuery<T>(query: AccountingPeriodsQuery, options?: { enabled?: boolean }) {
+  const scope = usePeriodScope()
+
+  return useQuery({
+    ...scope,
+    queryKey: [...scope.key, 'periods', query],
+    queryFn: ({ signal }) => api.fetchAccountingPeriods(query, scope.companyId, signal),
+    enabled: scope.enabled && (options?.enabled ?? true),
+    select: response => response as T
+  })
+}
+
+function useCalendarMutation<T, R>(mutationFn: (input: T, companyId: string) => Promise<R>) {
+  const qc = useQueryClient()
+  const { key, companyId } = usePeriodScope()
+
+  return useMutation({
+    mutationKey: key,
+    networkMode: 'always',
+    mutationFn: (input: T) => mutationFn(input, companyId),
+    retry: false,
+    onSuccess: () => qc.invalidateQueries({ queryKey: key })
   })
 }
 
 export function useCreateFiscalYearMutation() {
-  const qc = useQueryClient()
-
-  return useMutation({
-    mutationFn: createFiscalYear,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['period-management', 'fiscal-years'] })
-      qc.invalidateQueries({ queryKey: ['period-management', 'periods'] })
-      qc.invalidateQueries({ queryKey: ['period-management', 'kpi'] })
-    }
-  })
+  return useCalendarMutation(api.createFiscalYear)
 }
 
 export function useSetCurrentFiscalYearMutation() {
-  const qc = useQueryClient()
-
-  return useMutation({
-    mutationFn: (id: string) => setCurrentFiscalYear(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['period-management', 'fiscal-years'] })
-      qc.invalidateQueries({ queryKey: ['period-management', 'periods'] })
-      qc.invalidateQueries({ queryKey: ['period-management', 'kpi'] })
-    }
-  })
-}
-
-export function useUpdateFiscalYearMutation() {
-  const qc = useQueryClient()
-
-  return useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: UpdateFiscalYearPayload }) => updateFiscalYear(id, payload),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['period-management', 'fiscal-years'] })
-      qc.invalidateQueries({ queryKey: ['period-management', 'periods'] })
-      qc.invalidateQueries({ queryKey: ['period-management', 'kpi'] })
-    }
-  })
+  return useCalendarMutation(api.setCurrentFiscalYear)
 }
 
 export function useDeleteFiscalYearMutation() {
-  const qc = useQueryClient()
-
-  return useMutation({
-    mutationFn: (id: string) => deleteFiscalYear(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['period-management', 'fiscal-years'] })
-      qc.invalidateQueries({ queryKey: ['period-management', 'periods'] })
-      qc.invalidateQueries({ queryKey: ['period-management', 'kpi'] })
-    }
-  })
+  return useCalendarMutation(api.deleteFiscalYear)
 }
 
-// Per Period Mutations
-
-export function useAccountingPeriodsQuery<T>(query: AccountingPeriodsQuery, options?: { enabled?: boolean }) {
-  return useQuery({
-    queryKey: ['period-management', 'periods', query],
-    queryFn: () => fetchAccountingPeriods(query),
-    enabled: options?.enabled ?? true,
-    select: (response: any) => {
-      if (response && 'data' in response && Array.isArray(response.data)) {
-        return (query.isPaginated === false ? response.data : response) as T
-      }
-
-      return response as T
-    },
-    placeholderData: prev => prev,
-    staleTime: 10_000
-  })
+export function useUpdateFiscalYearMutation() {
+  return useCalendarMutation(({ id, payload }: { id: string; payload: UpdateFiscalYearPayload }, companyId) =>
+    api.updateFiscalYear(id, payload, companyId)
+  )
 }
 
 export function useTransitionPeriodStatusMutation() {
-  const qc = useQueryClient()
-
-  return useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: TransitionPeriodStatusPayload }) =>
-      transitionAccountingPeriodStatus(id, payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['period-management'] })
-  })
+  return useCalendarMutation(({ id, payload }: { id: string; payload: TransitionPeriodStatusPayload }, companyId) =>
+    api.transitionAccountingPeriodStatus(id, payload, companyId)
+  )
 }

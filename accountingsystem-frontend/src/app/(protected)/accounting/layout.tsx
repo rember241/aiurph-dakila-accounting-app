@@ -1,5 +1,6 @@
 import type { ChildrenType } from '@core/types'
 
+import AccountingWorkspace from '@components/app/Accounting/AccountingWorkspace'
 import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
 import { AccessDeniedState } from '@/views/shared/AccessDeniedState'
 import { requireServerCurrentTenantId } from '@/lib/current-tenant'
@@ -23,5 +24,5 @@ export default async function Layout({ children }: ChildrenType) {
     )
   }
 
-  return children
+  return <AccountingWorkspace>{children}</AccountingWorkspace>
 }

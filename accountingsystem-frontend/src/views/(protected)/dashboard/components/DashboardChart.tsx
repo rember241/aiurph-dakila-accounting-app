@@ -15,11 +15,12 @@ import { useColorScheme, useTheme } from '@mui/material/styles'
 import type { ApexOptions } from 'apexcharts'
 
 import AppReactApexCharts from '@/libs/styles/AppReactApexCharts'
+import { formatReportMoney } from '@/features/(protected)/accounting/reports/report-money'
 
 import { ChartLegend } from './ChartLegend'
 import type { DashboardTone } from '../types'
 
-type Series = { name: string; data: (number | null)[]; tone: DashboardTone }
+type Series = { name: string; data: (string | null)[]; tone: DashboardTone }
 
 type Props = {
   title: string
@@ -35,7 +36,6 @@ type Props = {
 }
 
 const axisAmount = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
-const tooltipAmount = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 export function DashboardChart({
   title,
@@ -69,7 +69,10 @@ export function DashboardChart({
     tooltip: {
       shared: true,
       intersect: false,
-      y: { formatter: value => (value == null ? '—' : tooltipAmount.format(value)) }
+      y: {
+        formatter: (_, { seriesIndex, dataPointIndex }) =>
+          formatReportMoney(visibleSeries[seriesIndex]?.data[dataPointIndex])
+      }
     },
     xaxis: { categories: labels, axisBorder: { show: false }, axisTicks: { show: false } },
     yaxis: { forceNiceScale: true, labels: { formatter: value => axisAmount.format(value) } }
@@ -115,7 +118,7 @@ export function DashboardChart({
                 items={series.map(({ name, data, tone }) => {
                   const latest = data.at(-1)
 
-                  return { label: name, value: latest == null ? '—' : tooltipAmount.format(latest), tone }
+                  return { label: name, value: formatReportMoney(latest), tone }
                 })}
               />
               {children}
@@ -124,7 +127,9 @@ export function DashboardChart({
               <AppReactApexCharts
                 type={type}
                 height={218}
-                series={visibleSeries.map(({ name, data }) => ({ name, data }))}
+                series={visibleSeries.map(({ name, data }) => ({
+                  name, data: data.map(value => value === null ? null : Number(value))
+                }))}
                 options={options}
               />
             </Box>
@@ -133,7 +138,7 @@ export function DashboardChart({
                 Monthly figures
               </Box>
               <TableContainer>
-                <Table size='small' aria-label={`${title} monthly figures in ledger base currency`}>
+                <Table size='small' aria-label={`${title} monthly figures in ledger units`}>
                   <TableHead>
                     <TableRow>
                       <TableCell>Month</TableCell>
@@ -152,7 +157,7 @@ export function DashboardChart({
                         </TableCell>
                         {series.map(({ name, data }) => (
                           <TableCell key={name} align='right' sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                            {data[index] == null ? '—' : tooltipAmount.format(data[index])}
+                            {formatReportMoney(data[index])}
                           </TableCell>
                         ))}
                       </TableRow>

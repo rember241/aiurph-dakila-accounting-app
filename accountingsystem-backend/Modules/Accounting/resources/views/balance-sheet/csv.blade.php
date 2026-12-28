@@ -1,80 +1,33 @@
 <table>
     <thead>
     <tr>
-        <th>Account Name</th>
-        <th>Core Type</th>
-        <th>Account Type</th>
+        <th>Account Name</th><th>Core Type</th><th>Account Type</th>
         @foreach($labels as $dateLabel)
-            <th>{{ $dateLabel }}</th>
+            <th>{{ $dateLabel }}{{ $loop->first && !empty($currencyReview) ? " - $currencyReview" : '' }}</th>
         @endforeach
     </tr>
     </thead>
-
     <tbody>
-    @foreach($currentAssets as $account)
-        <tr>
-            <td>{{ $account['name'] }}</td>
-            <td>Asset</td>
-            <td>Current Asset</td>
-            <td>{{ $account['balance'] }}</td>
-            @if(isset($account['previousBalances']))
-                @foreach($account['previousBalances'] as $previousBalance)
-                    <td>{{ $previousBalance }}</td>
+    @foreach(['Current Asset' => $currentAssets, 'Non-current Asset' => $nonCurrentAssets, 'Current Liability' => $currentLiabilities, 'Non-current Liability' => $nonCurrentLiabilities, 'Equity' => $equityAccounts] as $title => $accounts)
+        @foreach($accounts as $account)
+            <tr>
+                <td data-type="s">{{ \Modules\Accounting\Exports\CsvLabel::escape($account['name']) }}</td>
+                <td>{{ ucfirst($account['coreType']) }}</td>
+                <td>{{ $title }}</td>
+                <td data-type="s">{{ $account['balance'] }}</td>
+                @foreach($account['previousBalances'] ?? [] as $value)
+                    <td data-type="s">{{ $value }}</td>
                 @endforeach
-            @endif
-        </tr>
+            </tr>
+        @endforeach
     @endforeach
-    @foreach($nonCurrentAssets as $account)
-        <tr>
-            <td>{{ $account['name'] }}</td>
-            <td>Asset</td>
-            <td>Non-current Asset</td>
-            <td>{{ $account['balance'] }}</td>
-            @if(isset($account['previousBalances']))
-                @foreach($account['previousBalances'] as $previousBalance)
-                    <td>{{ $previousBalance }}</td>
-                @endforeach
-            @endif
-        </tr>
-    @endforeach
-    @foreach($currentLiabilities as $account)
-        <tr>
-            <td>{{ $account['name'] }}</td>
-            <td>Liability</td>
-            <td>Current Liability</td>
-            <td>{{ $account['balance'] }}</td>
-            @if(isset($account['previousBalances']))
-                @foreach($account['previousBalances'] as $previousBalance)
-                    <td>{{ $previousBalance }}</td>
-                @endforeach
-            @endif
-        </tr>
-    @endforeach
-    @foreach($nonCurrentLiabilities as $account)
-        <tr>
-            <td>{{ $account['name'] }}</td>
-            <td>Liability</td>
-            <td>Non-current Liability</td>
-            <td>{{ $account['balance'] }}</td>
-            @if(isset($account['previousBalances']))
-                @foreach($account['previousBalances'] as $previousBalance)
-                    <td>{{ $previousBalance }}</td>
-                @endforeach
-            @endif
-        </tr>
-    @endforeach
-    @foreach($equityAccounts as $account)
-        <tr>
-            <td>{{ $account['name'] }}</td>
-            <td>Equity</td>
-            <td>Equity</td>
-            <td>{{ $account['balance'] }}</td>
-            @if(isset($account['previousBalances']))
-                @foreach($account['previousBalances'] as $previousBalance)
-                    <td>{{ $previousBalance }}</td>
-                @endforeach
-            @endif
+    @foreach(['Total current assets' => $totalCurrentAssets, 'Total non-current assets' => $totalNonCurrentAssets, 'Total assets' => $totalAssets, 'Total current liabilities' => $totalCurrentLiabilities, 'Total non-current liabilities' => $totalNonCurrentLiabilities, 'Total liabilities' => $totalLiabilities, 'Total equities' => $totalEquities, 'Total liabilities + equity' => $totalLiabilitiesEquities] as $title => $values)
+        <tr><td>{{ $title }}</td><td></td><td></td>
+            @foreach($values as $value)
+                <td data-type="s">{{ $value }}</td>
+            @endforeach
         </tr>
     @endforeach
     </tbody>
 </table>
+@include('accounting::balance-sheet.earnings', ['csv' => true])

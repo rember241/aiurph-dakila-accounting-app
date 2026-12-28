@@ -4,7 +4,17 @@ import { Controller, useForm } from 'react-hook-form'
 
 import { zodResolver } from '@hookform/resolvers/zod'
 
-import { Box, Button, FormControlLabel, FormHelperText, Stack, Switch, TextField, Typography } from '@mui/material'
+import {
+  Alert,
+  Box,
+  Button,
+  FormControlLabel,
+  FormHelperText,
+  Stack,
+  Switch,
+  TextField,
+  Typography
+} from '@mui/material'
 
 import type {
   FundSourceColumn,
@@ -13,12 +23,14 @@ import type {
 } from '@/features/(protected)/accounting/setup/fund-sources/model/fund-sources.types'
 
 import { CreateFundSourceSchema } from '@/features/(protected)/accounting/setup/fund-sources/model/fund-sources.schema'
+import DrawerActions from '@components/app/DrawerActions'
 
 // Props passed into the FundSourceForm component
 interface FundSourceFormProps {
   isSubmitting: boolean
   handleClose: () => void
   fundSourceToEdit: FundSourceColumn | null
+  errorText?: string | null
   onCreate: (newFundSource: FundSourceSubmitValues) => void
   onEdit: (modifiedFundSource: FundSourceSubmitValues) => void
 }
@@ -29,7 +41,14 @@ const defaultValues: FundSourceFormValues = {
   status: 'active'
 }
 
-function FundSourceForm({ onEdit, onCreate, handleClose, isSubmitting, fundSourceToEdit }: FundSourceFormProps) {
+function FundSourceForm({
+  onEdit,
+  onCreate,
+  handleClose,
+  isSubmitting,
+  fundSourceToEdit,
+  errorText
+}: FundSourceFormProps) {
   // Form hook
   const {
     reset,
@@ -50,19 +69,43 @@ function FundSourceForm({ onEdit, onCreate, handleClose, isSubmitting, fundSourc
   }, [fundSourceToEdit, reset])
 
   return (
-    <Stack onSubmit={event => event.preventDefault()} component={'form'} alignItems='stretch' justifyContent='space-between' sx={{ height: '100%', p: 5 }}>
+    <Stack
+      onSubmit={handleSubmit(data => {
+        if (!isDirty || isSubmitting) return
+        if (fundSourceToEdit) onEdit(data)
+        else onCreate(data)
+      })}
+      component={'form'}
+      alignItems='stretch'
+      justifyContent='space-between'
+      sx={{ minHeight: '100%', p: 5, gap: 4 }}
+    >
       {/* Fields */}
-      <Stack spacing={5}>
+      <Stack spacing={4}>
         <Typography variant='h5'>Fund Source Details</Typography>
+
+        {errorText && <Alert severity='error'>{errorText}</Alert>}
+
+        {fundSourceToEdit && fundSourceToEdit.usageCount > 0 && (
+          <Alert severity='info'>
+            Used in {fundSourceToEdit.usageCount}{' '}
+            {fundSourceToEdit.usageCount === 1 ? 'journal entry' : 'journal entries'}. Renaming updates every entry in
+            place; no new record is created.
+          </Alert>
+        )}
 
         {/* Fund Source Name */}
         <TextField
           label='Name'
+          disabled={isSubmitting}
           error={!!errors.name}
-          helperText={errors.name?.message}
+          helperText={
+            errors.name?.message ?? 'Shown in journal entry pickers, e.g. General Fund, SEF or a donor grant.'
+          }
           {...register('name')}
           slotProps={{
-            inputLabel: { shrink: true }
+            inputLabel: { shrink: true },
+            htmlInput: { maxLength: 120 }
           }}
         />
 
@@ -84,28 +127,19 @@ function FundSourceForm({ onEdit, onCreate, handleClose, isSubmitting, fundSourc
                   />
                 }
               />
-              <FormHelperText>Inactive fund sources cannot be used when creating journal entries</FormHelperText>
+              <FormHelperText>
+                Inactive fund sources stay in history but cannot be selected for new journal entries.
+              </FormHelperText>
             </Box>
           )}
         />
       </Stack>
 
       {/* Buttons */}
-      <Stack spacing={2} direction='row' alignItems='center' justifyContent='start'>
-        {/* Create Button */}
-        <Button
-          variant='contained'
-          disabled={!isDirty || isSubmitting}
-          onClick={() =>
-            handleSubmit(
-              data => {
-                fundSourceToEdit ? onEdit(data as FundSourceSubmitValues) : onCreate(data as FundSourceSubmitValues)
-              },
-              err => console.log(err)
-            )()
-          }
-        >
-          {fundSourceToEdit ? 'Edit' : 'Create'}
+      <DrawerActions>
+        {/* Create / Save Button */}
+        <Button type='submit' variant='contained' disabled={!isDirty || isSubmitting}>
+          {fundSourceToEdit ? 'Save changes' : 'Create'}
         </Button>
 
         {/* Close Button */}
@@ -117,9 +151,9 @@ function FundSourceForm({ onEdit, onCreate, handleClose, isSubmitting, fundSourc
             handleClose()
           }}
         >
-          Close
+          Cancel
         </Button>
-      </Stack>
+      </DrawerActions>
     </Stack>
   )
 }

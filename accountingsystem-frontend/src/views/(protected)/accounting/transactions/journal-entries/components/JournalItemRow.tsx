@@ -1,21 +1,20 @@
 import { useEffect, useRef } from 'react'
 
-import { Autocomplete, TableCell, TableRow, Typography } from '@mui/material'
+import { Autocomplete, Button, TableCell, TableRow } from '@mui/material'
 import TextField from '@mui/material/TextField'
-import InputAdornment from '@mui/material/InputAdornment'
 import IconButton from '@mui/material/IconButton'
 import type { Control, UseFormRegister } from 'react-hook-form'
 import { useWatch, Controller } from 'react-hook-form'
 
 import { darken, lighten, styled } from '@mui/material/styles'
 
-import { numberInputFormatter } from '@/utils/numberInputFormatter'
-import { numberOutputFormatter } from '@/utils/journal-entries/numberOutputFormatter'
 import type { TaxColumn } from '@/features/(protected)/accounting/setup/taxes/model/taxes.types'
 import type { AccountGroup } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
+import { journalVatBase, journalVatRate, type JournalLineIssue } from '@/features/(protected)/accounting/transactions/journal-entries/model/journal-balance'
 
 // Props passed to the functional component
 interface JournalItemRowProps {
+  issue?: JournalLineIssue
   index: number
   isLastRow: boolean
   isSubmitting: boolean
@@ -27,12 +26,11 @@ interface JournalItemRowProps {
   availableAccounts: AccountGroup[]
   control: Control<any>
   register: UseFormRegister<any>
-  mode: 'create' | 'edit'
-  openTaxModal?: () => void
   shouldAutoFocus: boolean
 }
 
 function JournalItemRow({
+  issue,
   index,
   control,
   register,
@@ -44,8 +42,6 @@ function JournalItemRow({
   handleRemoveRow,
   isDeleteDisabled,
   availableAccounts,
-  mode,
-  openTaxModal,
   shouldAutoFocus
 }: JournalItemRowProps) {
   // Used to target the account Autocomplete component
@@ -85,9 +81,16 @@ function JournalItemRow({
     name: `journalItems.${index}.credit`
   })
 
+  const accountId = useWatch({ control, name: `journalItems.${index}.accountId` })
+  const eligible = journalVatBase({ accountId, debit: debitValue, credit: creditValue }, availableAccounts)
+  const vatOptions = eligible ? availableTaxes.filter(journalVatRate) : []
+
   // Boolean flags to determine which field to disable when another has a value already
   const hasDebit = Number(debitValue) > 0
   const hasCredit = Number(creditValue) > 0
+  const debitError = issue?.field === 'debit' || issue?.field === 'both'
+  const creditError = issue?.field === 'credit' || issue?.field === 'both'
+  const errorId = `journal-line-${index}-error`
 
   return (
     <TableRow>
@@ -113,7 +116,13 @@ function JournalItemRow({
                 </li>
               )}
               renderInput={params => (
-                <TextField {...params} inputRef={accountRef} error={!!fieldState.error} placeholder='Select account' />
+                <TextField
+                  {...params}
+                  inputRef={accountRef}
+                  error={!!fieldState.error}
+                  helperText={fieldState.error && 'Choose an account.'}
+                  placeholder='Select account'
+                />
               )}
             />
           )}
@@ -134,57 +143,42 @@ function JournalItemRow({
         <Controller
           name={`journalItems.${index}.taxId`}
           control={control}
-          render={({ field: { onChange, value } }) => (
-            <Autocomplete
-              openOnFocus
-              size='small'
-              options={availableTaxes}
-              disabled={isSubmitting || isSuccess}
-              getOptionLabel={tax => `${tax.name} [${tax.rate}%]`}
-              value={availableTaxes?.find(tax => tax.id === value) || null}
-              isOptionEqualToValue={(tax, value) => tax.id === value.id}
-              renderInput={params => <TextField {...params} placeholder='Select tax' />}
-              onChange={(_, tax) => {
-                if (tax?.id === 'add-new' && openTaxModal) return
-                onChange(tax ? tax.id : '')
-              }}
-              filterOptions={options => {
-                if (mode === 'edit') return [...options]
-                else {
-                  return [
-                    ...options,
-                    {
-                      id: 'add-new',
-                      name: '',
-                      rate: 0
-                    } as TaxColumn
-                  ]
-                }
-              }}
-              renderOption={(props, tax) => {
-                if (tax.id === 'add-new') {
-                  return (
-                    <li
-                      {...props}
-                      key={tax.id}
-                      onClick={e => {
-                        e.stopPropagation()
-                        if (openTaxModal) openTaxModal()
-                      }}
-                    >
-                      <Typography color='primary.main'>+ Add Tax Rate</Typography>
-                    </li>
-                  )
-                }
+          render={({ field: { onChange, value } }) => {
+            const selected = vatOptions.find(tax => tax.id === value)
 
-                return (
-                  <li {...props} key={tax.id}>
-                    {`${tax.name} [${tax.rate}%]`}
-                  </li>
-                )
-              }}
-            />
-          )}
+            if (value && !selected) {
+              return (
+                <>
+                  <Button disabled={isSubmitting || isSuccess} color='error' onClick={() => onChange('')}>
+                    Clear unavailable VAT · line {index + 1}
+                  </Button>
+                  {issue?.field === 'taxId' && <div role='alert'>{issue.error}</div>}
+                </>
+              )
+            }
+
+            return (
+              <Autocomplete
+                openOnFocus
+                size='small'
+                options={vatOptions}
+                disabled={!eligible || isSubmitting || isSuccess}
+                noOptionsText='No active journal input VAT rates'
+                getOptionLabel={tax => `${tax.name} [${tax.rate}%]`}
+                value={selected ?? null}
+                isOptionEqualToValue={(tax, value) => tax.id === value.id}
+                renderInput={params => (
+                  <TextField
+                    {...params}
+                    label={`Input VAT · line ${index + 1}`}
+                    helperText={!eligible && 'Expense debits only'}
+                    placeholder='Optional'
+                  />
+                )}
+                onChange={(_, tax) => onChange(tax?.id ?? '')}
+              />
+            )
+          }}
         />
       </TableCell>
 
@@ -195,23 +189,24 @@ function JournalItemRow({
         <TextField
           fullWidth
           size='small'
-          disabled={hasCredit || isSubmitting || isSuccess}
-          {...register(`journalItems.${index}.debit`, {
-            onChange: numberInputFormatter,
-            onBlur: numberOutputFormatter
-          })}
+          disabled={(!issue && hasCredit) || isSubmitting || isSuccess}
+          {...register(`journalItems.${index}.debit`)}
+          error={debitError}
+          helperText={debitError && issue.error}
           slotProps={{
+            formHelperText: { id: errorId, role: 'status' },
             htmlInput: {
+              'aria-label': `Debit, line ${index + 1}`,
+              'aria-describedby': debitError ? errorId : undefined,
               type: 'text',
               inputMode: 'decimal',
               style: { textAlign: 'right' }
-            },
-            input: { startAdornment: <InputAdornment position='start'>&#8369;</InputAdornment> }
+            }
           }}
           onFocus={e => e.target.select()}
           onKeyDown={keyboardEvent => {
             // Append new row when 'Tab' is pressed
-            if (keyboardEvent.key === 'Tab' && !keyboardEvent.shiftKey && hasDebit && !hasCredit && isLastRow) {
+            if (keyboardEvent.key === 'Tab' && !keyboardEvent.shiftKey && !issue && hasDebit && isLastRow) {
               keyboardEvent.preventDefault()
               onAppend()
             }
@@ -226,23 +221,24 @@ function JournalItemRow({
         <TextField
           fullWidth
           size='small'
-          disabled={hasDebit || isSubmitting || isSuccess}
-          {...register(`journalItems.${index}.credit`, {
-            onChange: numberInputFormatter,
-            onBlur: numberOutputFormatter
-          })}
+          disabled={(!issue && hasDebit) || isSubmitting || isSuccess}
+          {...register(`journalItems.${index}.credit`)}
+          error={creditError}
+          helperText={issue?.field === 'credit' && issue.error}
           slotProps={{
+            formHelperText: { id: errorId, role: 'status' },
             htmlInput: {
+              'aria-label': `Credit, line ${index + 1}`,
+              'aria-describedby': creditError ? errorId : undefined,
               type: 'text',
               inputMode: 'decimal',
               style: { textAlign: 'right' }
-            },
-            input: { startAdornment: <InputAdornment position='start'>&#8369;</InputAdornment> }
+            }
           }}
           onFocus={e => e.target.select()}
           onKeyDown={keyboardEvent => {
             // Append new row when 'Tab' is pressed
-            if (keyboardEvent.key === 'Tab' && !keyboardEvent.shiftKey && isLastRow) {
+            if (keyboardEvent.key === 'Tab' && !keyboardEvent.shiftKey && !issue && isLastRow) {
               keyboardEvent.preventDefault()
               onAppend()
             }
@@ -257,7 +253,7 @@ function JournalItemRow({
         <IconButton
           size='small'
           color='error'
-          tabIndex={-1}
+          aria-label={`Remove line ${index + 1}`}
           onClick={handleRemoveRow}
           disabled={isDeleteDisabled || isSubmitting || isSuccess}
         >

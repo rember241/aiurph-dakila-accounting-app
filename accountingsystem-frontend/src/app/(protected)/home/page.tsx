@@ -1,7 +1,8 @@
 import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
 import { serverCan } from '@/lib/server-access'
 import { AccessDeniedState } from '@/views/shared/AccessDeniedState'
-import { DashboardHomePage } from '@/views/(protected)/dashboard/DashboardHomePage'
+import AccountingWorkspace from '@components/app/Accounting/AccountingWorkspace'
+import { AccountingOverviewPage } from '@/views/(protected)/dashboard/AccountingOverviewPage'
 
 export default async function Page() {
   if (!(await serverCan(APP_ABILITIES.accountingRead))) {
@@ -13,5 +14,9 @@ export default async function Page() {
     )
   }
 
-  return <DashboardHomePage />
+  return (
+    <AccountingWorkspace>
+      <AccountingOverviewPage />
+    </AccountingWorkspace>
+  )
 }

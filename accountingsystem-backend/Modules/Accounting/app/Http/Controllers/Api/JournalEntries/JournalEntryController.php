@@ -2,14 +2,13 @@
 
 namespace Modules\Accounting\Http\Controllers\Api\JournalEntries;
 
+use App\Services\FinancialCommands\FinancialCommandService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
 use Modules\Accounting\Http\Requests\JournalEntries\FetchEntryForEditRequest;
 use Modules\Accounting\Http\Requests\JournalEntries\IndexJournalEntryRequest;
-use Modules\Accounting\Http\Requests\JournalEntries\PostEntryRequest;
+use Modules\Accounting\Http\Requests\JournalEntries\JournalEntryActionRequest;
 use Modules\Accounting\Http\Requests\JournalEntries\StoreJournalEntryRequest;
 use Modules\Accounting\Http\Requests\JournalEntries\UpdateJournalEntryRequest;
-use Modules\Accounting\Http\Requests\JournalEntries\VoidEntryRequest;
 use Modules\Accounting\Http\Resources\JournalEntries\FetchEntryForEditResource;
 use Modules\Accounting\Http\Resources\JournalEntries\IndexJournalEntryResource;
 use Modules\Accounting\Http\Resources\JournalEntries\PostEntryResource;
@@ -19,18 +18,15 @@ use Modules\Accounting\Http\Resources\JournalEntries\VoidEntryResource;
 use Modules\Accounting\Models\JournalEntries\JournalEntry;
 use Modules\Accounting\Services\JournalEntries\JournalEntryCommandService;
 use Modules\Accounting\Services\JournalEntries\JournalEntryQueryService;
-use Modules\Sales\Models\SalesInvoice;
-use Modules\Sales\Services\SalesInvoiceCommandService;
+use Modules\Accounting\Services\JournalEntries\JournalVersion;
 
 class JournalEntryController
 {
     public function __construct(
         private readonly JournalEntryCommandService $journalEntryCommandService,
         private readonly JournalEntryQueryService $journalEntryQueryService,
-        private readonly SalesInvoiceCommandService $salesInvoiceCommandService
-    )
-    {
-    }
+        private readonly FinancialCommandService $commands,
+    ) {}
 
     public function index(IndexJournalEntryRequest $request): JsonResponse
     {
@@ -39,95 +35,70 @@ class JournalEntryController
         return IndexJournalEntryResource::collection($journalEntries)->response();
     }
 
+    public function show(string $journalEntry): IndexJournalEntryResource
+    {
+        return new IndexJournalEntryResource($this->journalEntryQueryService->find($journalEntry));
+    }
+
     /**
      * Retrieve the specified entry for editing.
      *
-     * @param FetchEntryForEditRequest $request Used to check if the user requesting the entry is authorized to edit it
-     * @param JournalEntry $journalEntry
+     * @param  FetchEntryForEditRequest  $request  Used to check if the user requesting the entry is authorized to edit it
      * @return FetchEntryForEditResource
      */
     public function fetchEntryForEdit(FetchEntryForEditRequest $request, JournalEntry $journalEntry)
     {
-        $journalEntry->load([
-            'fundSource',
-            'journalItems.account',
-            'journalItems.tax',
-        ]);
-
-        return new FetchEntryForEditResource($journalEntry);
+        return new FetchEntryForEditResource($this->journalEntryQueryService->forEdit($journalEntry));
     }
 
     public function store(StoreJournalEntryRequest $request): JsonResponse
     {
-        $createdJournalEntry = $this->journalEntryCommandService->create($request->validated());
+        $payload = $request->command();
 
-        return response()->json(
-            (new StoreJournalEntryResource($createdJournalEntry))->resolve(),
-            201
-        );
+        return $this->commands->run($request, 'journal.create', $payload,
+            fn () => response()->json((new StoreJournalEntryResource($this->journalEntryCommandService->create($payload)))->resolve(), 201));
     }
 
     public function update(UpdateJournalEntryRequest $request, JournalEntry $journalEntry)
     {
-        $updatedJournalEntry = $this->journalEntryCommandService
-            ->update(
-                $request->validated(),
-                $journalEntry->load(['journalItems', 'journalItems.account', 'orgUnit'])
-            );
+        $payload = $request->command();
+        $version = JournalVersion::fromRequest($request);
+        $identity = ['entry' => $journalEntry->id, 'draft' => $payload];
+        if ($version !== null) {
+            $identity['version'] = $version;
+        }
 
-        return response()
-            ->json(new UpdateJournalEntryResource($updatedJournalEntry))
-            ->setStatusCode(200);
+        return $this->commands->run($request, 'journal.update', $identity,
+            fn () => response()->json(new UpdateJournalEntryResource($this->journalEntryCommandService->update($payload, $journalEntry, $version))));
     }
 
     /**
      * Update an entry's status to "posted"
      */
-    public function postEntry(PostEntryRequest $request, JournalEntry $journalEntry)
+    public function postEntry(JournalEntryActionRequest $request, JournalEntry $journalEntry)
     {
-        return DB::transaction(function () use ($journalEntry) {
-            $journalEntry->update(['status' => 'posted']);
+        $version = JournalVersion::fromRequest($request);
+        $identity = ['entry' => $journalEntry->id];
+        if ($version !== null) {
+            $identity['version'] = $version;
+        }
 
-            return response()
-                ->json(new PostEntryResource($journalEntry))
-                ->setStatusCode(200);
-        });
+        return $this->commands->run($request, 'journal.post', $identity,
+            fn () => response()->json(new PostEntryResource($this->journalEntryCommandService->post($journalEntry, $version))));
     }
 
     /**
      * Update an entry's status to "void"
      */
-    public function voidEntry(VoidEntryRequest $request, JournalEntry $journalEntry)
+    public function voidEntry(JournalEntryActionRequest $request, JournalEntry $journalEntry)
     {
-        $sourceInvoice = SalesInvoice::query()
-            ->where('company_id', $journalEntry->company_id)
-            ->where('journal_entry_id', $journalEntry->getKey())
-            ->first();
-
-        if ($sourceInvoice instanceof SalesInvoice) {
-            $this->salesInvoiceCommandService->cancel($sourceInvoice, 'Voided from linked journal entry.');
-            $voidedJournalEntry = $journalEntry->fresh() ?? $journalEntry;
-
-            return response()
-                ->json(new VoidEntryResource($voidedJournalEntry))
-                ->setStatusCode(200);
+        $version = JournalVersion::fromRequest($request);
+        $identity = ['entry' => $journalEntry->id];
+        if ($version !== null) {
+            $identity['version'] = $version;
         }
 
-        $legacyReversalInvoice = SalesInvoice::query()
-            ->where('company_id', $journalEntry->company_id)
-            ->where('reversal_journal_entry_id', $journalEntry->getKey())
-            ->exists();
-
-        if ($legacyReversalInvoice) {
-            return response()->json([
-                'message' => 'This journal entry is a legacy sales invoice reversal. Void the original sales invoice journal entry instead.',
-            ], 409);
-        }
-
-        $voidedJournalEntry = $this->journalEntryCommandService->void($journalEntry);
-
-        return response()
-            ->json(new VoidEntryResource($voidedJournalEntry))
-            ->setStatusCode(200);
+        return $this->commands->run($request, 'journal.void', $identity,
+            fn () => response()->json(new VoidEntryResource($this->journalEntryCommandService->void($journalEntry, $version))));
     }
 }

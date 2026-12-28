@@ -2,14 +2,25 @@
 
 namespace Modules\Accounting\Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Sanctum;
 use Modules\Accounting\Database\Seeders\FiscalYearPeriodSeeder;
+use Modules\Accounting\Models\ChartOfAccounts\Account;
+use Modules\Accounting\Models\FundSources\FundSource;
+use Modules\Accounting\Models\JournalEntries\JournalEntry;
 use Modules\Accounting\Models\PeriodManagement\AccountingPeriod;
 use Modules\Accounting\Models\PeriodManagement\FiscalYear;
+use Modules\Accounting\Services\PeriodManagement\PostingPeriodGuard;
 use Modules\Users\Models\Tenant;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class PeriodManagementApiTest extends TestCase
@@ -23,6 +34,95 @@ class PeriodManagementApiTest extends TestCase
         parent::setUp();
 
         $this->company = $this->actingAsCompanyUser(['period.read', 'period.write']);
+    }
+
+    public static function calendarDamage(): array
+    {
+        return [
+            'invalid year start' => ['fiscal_years', 'start_date', 'not-a-day', '-infinity'],
+            'invalid year end' => ['fiscal_years', 'end_date', '2026-12-31 12:00:00', '10000-01-01'],
+            'invalid period start' => ['accounting_periods', 'start_date', '2026-02-30', '-infinity'],
+            'invalid period end' => ['accounting_periods', 'end_date', '2026-03-31 00:00:01', 'infinity'],
+            'reversed year' => ['fiscal_years', 'start_date', '2027-01-01'],
+            'reversed period' => ['accounting_periods', 'end_date', '2026-02-28'],
+            'period escapes year' => ['fiscal_years', 'end_date', '2026-03-30'],
+            'one day period overlap' => ['period_overlap'],
+            'overlapping fiscal years' => ['year_overlap'],
+        ];
+    }
+
+    #[DataProvider('calendarDamage')]
+    public function test_damaged_calendar_never_grants_posting_activation_or_transition(
+        string $table, string $field = '', string $value = '', ?string $postgres = null,
+    ): void {
+        $year = $this->createFiscalYear(['code' => 'FY26', 'name' => 'Current', 'is_current' => true,
+            'start_date' => '2026-01-01', 'end_date' => '2026-12-31']);
+        $period = $year->periods()->create(['period_number' => 3, 'name' => 'March', 'status' => 'open',
+            'start_date' => '2026-03-01', 'end_date' => '2026-03-31']);
+        if ($table === 'period_overlap') {
+            $year->periods()->create(['period_number' => 4, 'name' => 'April', 'status' => 'closed',
+                'start_date' => '2026-03-31', 'end_date' => '2026-04-30']);
+        } elseif ($table === 'year_overlap') {
+            $this->createFiscalYear(['code' => 'FY27', 'name' => 'Next', 'is_current' => false,
+                'start_date' => '2026-03-31', 'end_date' => '2027-03-30']);
+        } else {
+            DB::table($table)->where('id', $table === 'fiscal_years' ? $year->id : $period->id)
+                ->update([$field => DB::getDriverName() === 'pgsql' ? ($postgres ?? $value) : $value]);
+        }
+
+        try {
+            app(PostingPeriodGuard::class)->lock($this->company->id, '2026-03-15');
+            $this->fail('Invalid calendar allowed posting.');
+        } catch (ValidationException $error) {
+            $this->assertArrayHasKey('date', $error->errors());
+        }
+        $url = '/api/v1/accounting/period-management';
+        $this->postJson("$url/fiscal-years/{$year->id}/set-current")->assertUnprocessable()->assertJsonValidationErrors('fiscal_year_id');
+        foreach (['soft_closed', 'closed'] as $status) {
+            $this->patchJson("$url/periods/{$period->id}/status", ['status' => $status, 'reason' => 'Period checked'])
+                ->assertUnprocessable()->assertJsonValidationErrors('status');
+        }
+        $this->assertDatabaseHas('accounting_periods', ['id' => $period->id, 'status' => 'open']);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'fiscal_year.set_current']);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'accounting_period.status_transitioned']);
+    }
+
+    public function test_midnight_bounds_and_another_company_do_not_invalidate_a_local_historical_period(): void
+    {
+        $company = $this->company->id;
+        $other = $this->actingAsCompanyUser(['period.read', 'period.write']);
+        foreach ([$company, $other->id] as $id) {
+            $year = FiscalYear::create(['company_id' => $id, 'code' => 'FY26', 'name' => 'Historical', 'is_current' => false,
+                'status' => 'open', 'start_date' => '2026-01-01', 'end_date' => '2026-12-31']);
+            $year->periods()->create(['period_number' => 1, 'name' => 'January', 'status' => 'open',
+                'start_date' => '2026-01-01', 'end_date' => '2026-01-31']);
+        }
+        DB::table('accounting_periods')->where('company_id', $company)->update(['end_date' => '2026-01-31 00:00:00']);
+        DB::table('fiscal_years')->where('company_id', $company)->update(['start_date' => '2026-01-01 00:00:00']);
+        $period = app(PostingPeriodGuard::class)->lock($company, '2026-01-31 00:00:00');
+        $this->assertSame('2026-01-31', $period->end_date->toDateString());
+        $this->assertSame($company, $period->company_id);
+        $this->expectException(ValidationException::class);
+        app(PostingPeriodGuard::class)->lock($company, '2026-01-15 12:00:00');
+    }
+
+    public function test_bad_active_year_cannot_be_cast_for_reads_or_implicitly_closed_by_rollover(): void
+    {
+        $url = '/api/v1/accounting/period-management';
+        foreach ([2026, 2027] as $year) {
+            $ids[$year] = $this->postJson("$url/fiscal-years", [
+                'code' => "FY{$year}", 'name' => "Fiscal year {$year}", 'is_current' => $year === 2026,
+                'start_date' => "{$year}-01-01", 'end_date' => "{$year}-12-31",
+            ])->assertCreated()->json('id');
+        }
+        DB::table('fiscal_years')->where('id', $ids[2026])
+            ->update(['end_date' => DB::getDriverName() === 'pgsql' ? 'infinity' : 'not-a-date']);
+        foreach (['fiscal-years', 'fiscal-years/current', 'kpi', 'periods?isPaginated=false', 'periods?fiscal_year_id='.$ids[2026]] as $path) {
+            $this->getJson("$url/$path")->assertUnprocessable();
+        }
+        $this->postJson("$url/fiscal-years/{$ids[2027]}/set-current")->assertUnprocessable();
+        $this->assertDatabaseHas('fiscal_years', ['id' => $ids[2026], 'is_current' => true]);
+        $this->assertSame(24, AccountingPeriod::where('status', 'open')->count());
     }
 
     public function test_can_create_fiscal_year_and_generate_periods(): void
@@ -86,6 +186,33 @@ class PeriodManagementApiTest extends TestCase
         );
     }
 
+    public function test_activating_a_year_preserves_prepared_years_and_never_reopens_final_periods(): void
+    {
+        $url = '/api/v1/accounting/period-management/fiscal-years';
+        foreach ([2027, 2028] as $year) {
+            $ids[$year] = $this->postJson($url, [
+                'code' => "FY{$year}", 'name' => "Fiscal year {$year}", 'is_current' => false,
+                'start_date' => "{$year}-01-01", 'end_date' => "{$year}-12-31",
+            ])->assertCreated()->json('id');
+        }
+
+        $this->postJson("{$url}/{$ids[2027]}/set-current")->assertOk();
+        $this->assertSame(12, AccountingPeriod::where('fiscal_year_id', $ids[2028])->where('status', 'open')->count());
+        $this->postJson("{$url}/{$ids[2028]}/set-current", ['reason' => 'Annual rollover'])->assertOk();
+        $this->assertSame(12, AccountingPeriod::where('fiscal_year_id', $ids[2027])->where('status', 'closed')->count());
+        $this->assertSame(12, AccountingPeriod::where('fiscal_year_id', $ids[2028])->where('status', 'open')->count());
+        $audit = AuditLog::where('action', 'fiscal_year.set_current')->where('auditable_id', $ids[2028])->sole();
+        $this->assertSame('Annual rollover', $audit->meta['reason']);
+        $this->assertCount(12, $audit->meta['periods_closed']);
+        $closedAt = FiscalYear::findOrFail($ids[2027])->closed_at;
+        $this->postJson("{$url}/{$ids[2027]}/set-current")->assertUnprocessable()->assertJsonValidationErrors('fiscal_year_id');
+        $this->patchJson("{$url}/{$ids[2027]}", ['code' => 'FY2027', 'name' => '2027', 'status' => 'open'])
+            ->assertUnprocessable()->assertJsonValidationErrors('status');
+        $this->assertTrue($closedAt->equalTo(FiscalYear::findOrFail($ids[2027])->closed_at));
+        $this->assertDatabaseHas('fiscal_years', ['id' => $ids[2028], 'is_current' => true, 'status' => 'open']);
+        $this->assertSame(12, AccountingPeriod::where('fiscal_year_id', $ids[2028])->where('status', 'open')->count());
+    }
+
     public function test_can_set_current_fiscal_year(): void
     {
         $oldCurrent = $this->createFiscalYear([
@@ -116,6 +243,10 @@ class PeriodManagementApiTest extends TestCase
             'lock_inventory' => false,
         ]);
 
+        $target->periods()->create([
+            'period_number' => 1, 'name' => 'Jan 2026', 'start_date' => '2026-01-01',
+            'end_date' => '2026-01-31', 'status' => 'open',
+        ]);
         $res = $this->postJson("/api/v1/accounting/period-management/fiscal-years/{$target->id}/set-current");
 
         $res->assertOk()
@@ -136,6 +267,9 @@ class PeriodManagementApiTest extends TestCase
         $this->assertTrue($oldCurrentPeriod->lock_ar);
         $this->assertTrue($oldCurrentPeriod->lock_inventory);
         $this->assertNotNull($oldCurrentPeriod->closed_at);
+        $audit = AuditLog::where('action', 'fiscal_year.set_current')->sole();
+        $this->assertSame($oldCurrent->id, $audit->meta['years_closed'][0]['id']);
+        $this->assertSame($oldCurrentPeriod->id, $audit->meta['periods_closed'][0]['id']);
         $this->assertDatabaseCount('fiscal_years', 2);
         $this->assertSame(
             1,
@@ -145,6 +279,28 @@ class PeriodManagementApiTest extends TestCase
             1,
             FiscalYear::query()->where('status', 'open')->count()
         );
+    }
+
+    public function test_cannot_delete_a_year_with_a_journal_even_after_voiding(): void
+    {
+        $year = $this->postJson('/api/v1/accounting/period-management/fiscal-years', [
+            'code' => 'FY2033', 'name' => 'Fiscal Year 2033', 'start_date' => '2033-01-01',
+            'end_date' => '2033-12-31', 'is_current' => false,
+        ])->assertCreated()->json('id');
+        $fund = FundSource::create(['company_id' => $this->company->id, 'name' => 'Test', 'status' => 'active']);
+        JournalEntry::create([
+            'company_id' => $this->company->id, 'fund_source_id' => $fund->id, 'prefix' => 'GJ',
+            'entry_number' => 1, 'entry_date' => '2033-12-31', 'type' => 'general', 'amount' => 100, 'status' => 'void',
+        ]);
+        $this->deleteJson("/api/v1/accounting/period-management/fiscal-years/{$year}")
+            ->assertUnprocessable()->assertJsonValidationErrors('fiscal_year_id');
+        DB::table('journal_entries')->where('company_id', $this->company->id)
+            ->update(['entry_date' => DB::getDriverName() === 'pgsql' ? '-infinity' : '2033-13-31']);
+        $this->deleteJson("/api/v1/accounting/period-management/fiscal-years/{$year}")
+            ->assertUnprocessable()->assertJsonValidationErrors('fiscal_year_id');
+        $this->assertDatabaseHas('fiscal_years', ['id' => $year]);
+        $this->assertDatabaseCount('accounting_periods', 12);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'fiscal_year.deleted']);
     }
 
     public function test_can_delete_fiscal_year_and_cascade_periods(): void
@@ -170,6 +326,34 @@ class PeriodManagementApiTest extends TestCase
 
         $this->assertDatabaseMissing('fiscal_years', ['id' => $fiscalYearId]);
         $this->assertSame(0, AccountingPeriod::query()->where('fiscal_year_id', $fiscalYearId)->count());
+    }
+
+    public function test_archived_activity_without_a_journal_protects_its_year_and_undatable_rows_require_review(): void
+    {
+        $path = '/api/v1/accounting/period-management/fiscal-years';
+        $year = $this->postJson($path, [
+            'code' => 'FY2033', 'name' => 'Fiscal Year 2033', 'start_date' => '2033-01-01',
+            'end_date' => '2033-12-31', 'is_current' => false,
+        ])->assertCreated()->json('id');
+        Schema::create('sales_invoices', function (Blueprint $table) {
+            $table->uuid('company_id');
+            $table->date('invoice_date')->nullable();
+        });
+        DB::table('sales_invoices')->insert([
+            ['company_id' => (string) Str::uuid(), 'invoice_date' => '2033-12-31'],
+            ['company_id' => $this->company->id, 'invoice_date' => '2033-01-01'],
+        ]);
+        $local = DB::table('sales_invoices')->where('company_id', $this->company->id);
+        foreach (['2033-01-01', null] as $date) {
+            $local->update(['invoice_date' => $date]);
+            $this->deleteJson("$path/$year")->assertUnprocessable()->assertJsonValidationErrors('fiscal_year_id');
+            $this->assertDatabaseHas('fiscal_years', ['id' => $year]);
+            $this->assertDatabaseCount('accounting_periods', 12);
+            $this->assertDatabaseMissing('audit_logs', ['action' => 'fiscal_year.deleted']);
+        }
+        $local->update(['invoice_date' => '2034-01-01']);
+        $this->deleteJson("$path/$year")->assertOk();
+        $this->assertDatabaseCount('sales_invoices', 2);
     }
 
     public function test_can_update_fiscal_year_code_and_name_without_changing_status(): void
@@ -291,7 +475,70 @@ class PeriodManagementApiTest extends TestCase
         $this->assertNotNull($fiscalYear->closed_at);
     }
 
-    public function test_can_reopen_closed_fiscal_year_without_changing_period_states(): void
+    public function test_prepared_year_cannot_be_opened_by_edit_while_another_year_is_current(): void
+    {
+        $url = '/api/v1/accounting/period-management/fiscal-years';
+        foreach ([2026, 2027] as $year) {
+            $ids[$year] = $this->postJson($url, [
+                'code' => "FY{$year}", 'name' => "Fiscal year {$year}", 'is_current' => $year === 2026,
+                'start_date' => "{$year}-01-01", 'end_date' => "{$year}-12-31",
+            ])->assertCreated()->json('id');
+        }
+
+        $this->patchJson("{$url}/{$ids[2027]}", [
+            'code' => 'FY2027', 'name' => 'Bypass', 'status' => 'open', 'reason' => 'Early activation',
+        ])->assertUnprocessable()->assertJsonValidationErrors('status');
+
+        $this->assertDatabaseHas('fiscal_years', ['id' => $ids[2026], 'status' => 'open', 'is_current' => true]);
+        $this->assertDatabaseHas('fiscal_years', [
+            'id' => $ids[2027], 'name' => 'Fiscal year 2027', 'status' => 'closed', 'is_current' => false,
+        ]);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'fiscal_year.updated']);
+        $this->assertSame(24, AccountingPeriod::where('status', 'open')->count());
+    }
+
+    public function test_invalid_period_dates_block_activation_before_closing_the_current_year(): void
+    {
+        $url = '/api/v1/accounting/period-management/fiscal-years';
+        foreach ([2026, 2027] as $year) {
+            $ids[$year] = $this->postJson($url, [
+                'code' => "FY{$year}", 'name' => "Fiscal year {$year}", 'is_current' => $year === 2026,
+                'start_date' => "{$year}-01-01", 'end_date' => "{$year}-12-31",
+            ])->assertCreated()->json('id');
+        }
+
+        AccountingPeriod::where('fiscal_year_id', $ids[2027])->where('period_number', 12)
+            ->update(['end_date' => '2028-01-01']);
+        $this->postJson("{$url}/{$ids[2027]}/set-current", ['reason' => 'Rollover'])
+            ->assertUnprocessable()->assertJsonValidationErrors('fiscal_year_id');
+        $this->assertDatabaseHas('fiscal_years', ['id' => $ids[2026], 'status' => 'open', 'is_current' => true]);
+        $this->assertSame(24, AccountingPeriod::where('status', 'open')->count());
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'fiscal_year.set_current']);
+    }
+
+    public function test_soft_closed_period_requires_current_year_to_reopen(): void
+    {
+        $year = $this->createFiscalYear([
+            'code' => 'FY2027', 'name' => 'Legacy open year', 'is_current' => false, 'status' => 'open',
+            'start_date' => '2027-01-01', 'end_date' => '2027-12-31',
+        ]);
+        $period = $year->periods()->create([
+            'period_number' => 1, 'name' => 'Jan 2027', 'start_date' => '2027-01-01',
+            'end_date' => '2027-01-31', 'status' => 'soft_closed', 'lock_ar' => true,
+        ]);
+        $url = "/api/v1/accounting/period-management/periods/{$period->id}/status";
+        $payload = ['status' => 'open', 'reason' => 'Resume receivables'];
+        $this->patchJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('status');
+        $this->assertTrue($period->refresh()->lock_ar);
+        $this->postJson("/api/v1/accounting/period-management/fiscal-years/{$year->id}/set-current", [
+            'reason' => 'Activate calendar',
+        ])->assertOk();
+        $this->patchJson($url, $payload)->assertOk()->assertJsonPath('data.lock_ar', false);
+        $audit = AuditLog::where('action', 'accounting_period.status_transitioned')->sole();
+        $this->assertSame('Resume receivables', $audit->meta['reason']);
+    }
+
+    public function test_reopening_requires_set_current_even_without_an_active_year_and_preserves_period_states(): void
     {
         $fiscalYear = $this->createFiscalYear([
             'code' => 'FY2031',
@@ -333,9 +580,11 @@ class PeriodManagementApiTest extends TestCase
             'status' => 'open',
         ]);
 
-        $res->assertOk()
-            ->assertJsonPath('data.status', 'open')
-            ->assertJsonPath('data.name', 'Fiscal Year 2031 Reopened');
+        $res->assertUnprocessable()->assertJsonValidationErrors('status');
+        $this->postJson("/api/v1/accounting/period-management/fiscal-years/{$fiscalYear->id}/set-current", [
+            'reason' => 'Resume posting',
+        ])->assertOk()->assertJsonPath('status', 'open')->assertJsonPath('is_current', true);
+        $this->assertSame('Resume posting', AuditLog::where('action', 'fiscal_year.set_current')->sole()->meta['reason']);
 
         $fiscalYear->refresh();
         $openPeriod->refresh();
@@ -470,6 +719,52 @@ class PeriodManagementApiTest extends TestCase
             ->assertJsonPath('data.0.id', $match->id);
     }
 
+    public function test_equal_and_opposite_earnings_in_distinct_funds_block_final_close_and_rollover(): void
+    {
+        $company = $this->company->id;
+        $base = '/api/v1/accounting/period-management';
+        $year = $this->createFiscalYear([
+            'code' => 'FY26', 'name' => 'Current', 'is_current' => true,
+            'start_date' => '2026-01-01', 'end_date' => '2026-12-31',
+        ]);
+        $period = $year->periods()->create(['period_number' => 12, 'name' => 'December', 'status' => 'soft_closed',
+            'start_date' => '2026-12-01', 'end_date' => '2026-12-31']);
+        $next = $this->postJson("$base/fiscal-years", [
+            'code' => 'FY27', 'name' => 'Next year', 'is_current' => false,
+            'start_date' => '2027-01-01', 'end_date' => '2027-12-31',
+        ])->assertCreated()->json('id');
+        foreach (['asset', 'equity', 'revenue', 'expense'] as $type) {
+            $accounts[$type] = Account::factory()->create(['company_id' => $company, 'type' => $type, 'is_posting' => true]);
+        }
+        foreach (['A', 'B'] as $name) {
+            $funds[$name] = FundSource::create(['company_id' => $company, 'name' => $name, 'status' => 'active']);
+        }
+        $post = function ($number, $fund, $debit, $credit, $type = 'general') use ($company, $funds, $accounts) {
+            $entry = JournalEntry::create([
+                'company_id' => $company, 'fund_source_id' => $funds[$fund]->id, 'prefix' => 'GJ',
+                'entry_number' => $number, 'entry_date' => '2026-12-31', 'type' => $type, 'amount' => '0.01', 'status' => 'posted',
+            ]);
+            foreach (['debit' => $debit, 'credit' => $credit] as $side => $account) {
+                $entry->journalItems()->create(['account_id' => $accounts[$account]->id, 'type' => $side, 'amount' => '0.01']);
+            }
+        };
+        $post(1, 'A', 'asset', 'revenue');
+        $post(2, 'B', 'expense', 'asset');
+        $count = AuditLog::count();
+        $close = ['status' => 'closed', 'reason' => 'Year-end review'];
+        $this->patchJson("$base/periods/{$period->id}/status", $close)->assertUnprocessable()->assertJsonValidationErrors('status');
+        $this->postJson("$base/fiscal-years/$next/set-current", ['reason' => 'Annual rollover'])
+            ->assertUnprocessable()->assertJsonValidationErrors('fiscal_year_id');
+        $this->assertSame($count, AuditLog::count());
+        $this->assertTrue($year->fresh()->is_current);
+        $this->assertSame('soft_closed', $period->fresh()->status->value);
+        $this->assertDatabaseCount('journal_entries', 2);
+        $post(3, 'A', 'revenue', 'equity', 'closing');
+        $post(4, 'B', 'equity', 'expense', 'closing');
+        $this->patchJson("$base/periods/{$period->id}/status", $close)->assertOk();
+        $this->assertSame('closed', $year->fresh()->status->value);
+    }
+
     public function test_can_transition_period_status(): void
     {
         $fiscalYear = $this->createFiscalYear([
@@ -494,6 +789,8 @@ class PeriodManagementApiTest extends TestCase
         ]);
 
         $softClose->assertOk()
+            ->assertJsonPath('data.start_date', '2026-01-01')
+            ->assertJsonPath('data.end_date', '2026-01-31')
             ->assertJsonPath('data.status', 'soft_closed')
             ->assertJsonPath('data.lock_ap', true)
             ->assertJsonPath('data.lock_ar', true)
@@ -501,10 +798,12 @@ class PeriodManagementApiTest extends TestCase
 
         $close = $this->patchJson("/api/v1/accounting/period-management/periods/{$period->id}/status", [
             'status' => 'closed',
+            'reason' => 'Reconciled and reviewed',
         ]);
 
         $close->assertOk()
             ->assertJsonPath('data.status', 'closed');
+        $this->assertSame('Reconciled and reviewed', AuditLog::where('action', 'fiscal_year.auto_closed')->sole()->meta['reason']);
 
         $fiscalYear->refresh();
         $this->assertSame('closed', $fiscalYear->status->value);
@@ -635,9 +934,10 @@ class PeriodManagementApiTest extends TestCase
         $res->assertOk()
             ->assertJsonPath('data.current_fiscal_year.id', $currentFiscalYear->id)
             ->assertJsonPath('data.days_left_in_current_year', $expectedDaysLeft)
-            ->assertJsonPath('data.closing_progress.closed_periods', 5)
+            ->assertJsonPath('data.closing_progress.closed_periods', 4)
+            ->assertJsonPath('data.closing_progress.soft_closed_periods', 1)
             ->assertJsonPath('data.closing_progress.total_periods', 12)
-            ->assertJsonPath('data.closing_progress.percentage', 41.67);
+            ->assertJsonPath('data.closing_progress.percentage', 33.33);
     }
 
     public function test_cannot_transition_period_to_non_closed_when_fiscal_year_is_closed(): void

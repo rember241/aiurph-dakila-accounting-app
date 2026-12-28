@@ -9,6 +9,7 @@ final readonly class TransitionPeriodStatusData
     public function __construct(
         public string       $periodId,
         public PeriodStatus $targetStatus,
+        public ?string $reason = null,
     )
     {
     }
@@ -18,6 +19,7 @@ final readonly class TransitionPeriodStatusData
         return new self(
             periodId: $id,
             targetStatus: PeriodStatus::from((string)$payload['status']),
+            reason: $payload['reason'] ?? null,
         );
     }
 

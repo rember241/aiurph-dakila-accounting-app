@@ -1,0 +1,4 @@
+graphify-out/
+**/.env.bak
+**/.env.*.bak
+**/.DS_Store

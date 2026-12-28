@@ -1,123 +1,56 @@
-import React from 'react'
-
-import Chip from '@mui/material/Chip'
-import { Stack } from '@mui/material'
-
-import Typography from '@mui/material/Typography'
-import Box from '@mui/material/Box'
-
-import { GridActionsCellItem, type GridColDef } from '@mui/x-data-grid'
+import { Chip, IconButton, Tooltip } from '@mui/material'
+import type { GridColDef } from '@mui/x-data-grid'
 
 import type { AccountingPeriod } from '@/features/(protected)/accounting/setup/period-management/models/period-management.types'
 
-type PeriodActions = {
-  onLock: (row: AccountingPeriod) => void
-  canManagePeriodStatus?: boolean
-}
-
-export function getPeriodsTableColumns(actions: PeriodActions): GridColDef<AccountingPeriod>[] {
+export default function getPeriodsTableColumns(
+  edit?: (period: AccountingPeriod) => void
+): GridColDef<AccountingPeriod>[] {
   const columns: GridColDef<AccountingPeriod>[] = [
-    {
-      field: 'period_number',
-      headerName: 'PERIOD',
-      width: 140,
-
-      renderCell: params => <strong>{params.value}</strong>
-    },
-    {
-      field: 'name',
-      headerName: 'PERIOD',
-      width: 140,
-
-      renderCell: params => <strong>{params.value}</strong>
-    },
-
+    { field: 'period_number', headerName: 'No.', width: 70, align: 'right', headerAlign: 'right' },
+    { field: 'name', headerName: 'Period', minWidth: 160, flex: 1 },
     {
       field: 'start_date',
-      headerName: 'START DATE',
+      headerName: 'Start date',
+      minWidth: 130,
       flex: 1,
-      valueFormatter: value => {
-        const date = new Date(value)
-        const month = date.toLocaleString('en-US', { month: 'long' })
-        const day = date.getDate()
-        const year = date.getFullYear()
-
-        return `${month} ${day}, ${year}`
-      }
+      valueFormatter: (value: string) => value.slice(0, 10)
     },
-
     {
       field: 'end_date',
-      headerName: 'END DATE',
+      headerName: 'End date',
+      minWidth: 130,
       flex: 1,
-      valueFormatter: value => {
-        const date = new Date(value)
-        const month = date.toLocaleString('en-US', { month: 'long' })
-        const day = date.getDate()
-        const year = date.getFullYear()
-
-        return `${month} ${day}, ${year}`
-      }
+      valueFormatter: (value: string) => value.slice(0, 10)
     },
     {
       field: 'status',
-      headerName: 'STATUS',
-      sortable: false,
-      filterable: false,
+      headerName: 'Status',
       width: 160,
-      renderCell: params => {
-        const { status } = params.row as AccountingPeriod
-
-        return (
-          <Box>
-            <Chip
-              icon={
-                status === 'open' ? (
-                  <i className='bx-lock-open-alt ' />
-                ) : status === 'soft_closed' ? (
-                  <i className='bx-lock-alt ' />
-                ) : (
-                  <i className='bx-lock-alt ' />
-                )
-              }
-              label={status.replace(/_/g, ' ').toUpperCase()}
-              color={status === 'open' ? 'success' : status === 'soft_closed' ? 'warning' : 'error'}
-              size='small'
-              variant='tonal'
-            />
-          </Box>
-        )
-      }
+      renderCell: ({ row }) => (
+        <Chip
+          size='small'
+          variant='tonal'
+          color={row.status === 'closed' ? 'error' : row.status === 'open' ? 'success' : 'warning'}
+          label={row.status === 'closed' ? 'Final closed' : row.status === 'open' ? 'Open' : 'Soft closed'}
+        />
+      )
     }
   ]
 
-  if (!(actions.canManagePeriodStatus ?? true)) {
-    return columns
-  }
-
-  return [
-    ...columns,
-    {
+  if (edit)
+    columns.push({
       field: 'actions',
-      headerName: 'ACTIONS',
-      type: 'actions',
-      renderHeader: params => (
-        <Stack direction='row' alignItems='center' justifyContent={'center'} spacing={0.5}>
-          <i className='bx-cog w-4 h-4' />
-          <Typography variant='body1'>{params.colDef.headerName}</Typography>
-        </Stack>
-      ),
-      renderCell: params => {
-        const row = params.row as AccountingPeriod
+      headerName: 'Actions',
+      width: 100,
+      renderCell: ({ row, hasFocus }) => (
+        <Tooltip title='Period settings'>
+          <IconButton aria-label={`Settings for ${row.name}`} tabIndex={hasFocus ? 0 : -1} onClick={() => edit(row)}>
+            <i className='bx-cog' />
+          </IconButton>
+        </Tooltip>
+      )
+    })
 
-        return (
-          <Box key='settings' sx={{ pr: 0 }}>
-            <GridActionsCellItem icon={<i className='bx-cog' />} label='Settings' onClick={() => actions.onLock(row)} />
-          </Box>
-        )
-      }
-    }
-  ]
+  return columns.map(column => ({ ...column, sortable: false, filterable: false }))
 }
-
-export default getPeriodsTableColumns

@@ -1,3 +1,4 @@
+import { setupRequest } from '../../setup-company'
 import { laravelBrowserClient } from '@/lib/axios/auth/laravel-browser-client'
 
 import type {
@@ -14,10 +15,17 @@ import type {
  * The table uses paginated mode, but selectors can still ask for the raw list
  * shape when they need the whole series catalogue.
  */
-export async function fetchJournalNumbers(query: JournalNumbersQuery): Promise<Paginated<JournalNumberColumn>> {
+export async function fetchJournalNumbers(
+  query: JournalNumbersQuery,
+  companyId: string,
+  signal?: AbortSignal
+): Promise<Paginated<JournalNumberColumn>> {
   const queryString = toQueryString(query)
 
-  const response = await laravelBrowserClient.get(`/api/v1/journal-numbers?${queryString}`)
+  const response = await laravelBrowserClient.get(
+    `/api/v1/journal-numbers?${queryString}`,
+    setupRequest(companyId, signal)
+  )
 
   // Only return paginated data when isPaginated is set to true
   if (query.isPaginated) return response.data as Paginated<JournalNumberColumn>
@@ -28,8 +36,8 @@ export async function fetchJournalNumbers(query: JournalNumbersQuery): Promise<P
 /**
  * Creates a new transaction series entry.
  */
-export async function createJournalNumber(newJournalNumber: JournalNumberSubmitValues) {
-  const response = await laravelBrowserClient.post('/api/v1/journal-numbers', newJournalNumber)
+export async function createJournalNumber(newJournalNumber: JournalNumberSubmitValues, companyId: string) {
+  const response = await laravelBrowserClient.post('/api/v1/journal-numbers', newJournalNumber, setupRequest(companyId))
 
   return response.data
 }
@@ -37,8 +45,8 @@ export async function createJournalNumber(newJournalNumber: JournalNumberSubmitV
 /**
  * Updates an existing transaction series entry.
  */
-export async function editJournalNumber({ id, data }: ModifiedJournalNumber) {
-  const response = await laravelBrowserClient.patch(`/api/v1/journal-numbers/${id}`, data)
+export async function editJournalNumber({ id, data }: ModifiedJournalNumber, companyId: string) {
+  const response = await laravelBrowserClient.patch(`/api/v1/journal-numbers/${id}`, data, setupRequest(companyId))
 
   return response.data
 }
@@ -49,8 +57,11 @@ export async function editJournalNumber({ id, data }: ModifiedJournalNumber) {
  * The backend decides whether the record is safe to remove based on how it has
  * already been used.
  */
-export async function deleteJournalNumber(journalNumberId: string) {
-  const response = await laravelBrowserClient.delete(`/api/v1/journal-numbers/${journalNumberId}`)
+export async function deleteJournalNumber(journalNumberId: string, companyId: string) {
+  const response = await laravelBrowserClient.delete(
+    `/api/v1/journal-numbers/${journalNumberId}`,
+    setupRequest(companyId)
+  )
 
   return response.data
 }

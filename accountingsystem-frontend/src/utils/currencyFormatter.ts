@@ -1,3 +1,9 @@
+import type Decimal from 'decimal.js'
+
+// Preserve decimal strings from accounting responses through comparison and
+// formatting. Intl accepts decimal text without a floating-point round trip.
+export type CurrencyAmount = number | `${number}`
+
 export const SUPPORTED_CURRENCY_CODES = ['PHP', 'USD', 'EUR', 'SGD', 'GBP', 'JPY', 'AUD'] as const
 
 export type SupportedCurrencyCode = (typeof SUPPORTED_CURRENCY_CODES)[number]
@@ -26,9 +32,15 @@ export function createCurrencyFormatter(currencyCode: SupportedCurrencyCode = 'P
   })
 }
 
-export function formatCurrencyAmount(value: number, currencyCode: SupportedCurrencyCode = 'PHP') {
-  return createCurrencyFormatter(currencyCode).format(value)
+export function formatCurrencyAmount(value: CurrencyAmount | Decimal, currencyCode: SupportedCurrencyCode = 'PHP') {
+  return createCurrencyFormatter(currencyCode).format(
+    typeof value === 'object' ? (value.toFixed() as `${number}`) : value
+  )
 }
 
 // Default peso formatter used by existing accounting screens.
 export const currencyFormatter = createCurrencyFormatter('PHP')
+
+export function formatDecimal(value: Decimal) {
+  return currencyFormatter.format(value.toFixed() as `${number}`)
+}

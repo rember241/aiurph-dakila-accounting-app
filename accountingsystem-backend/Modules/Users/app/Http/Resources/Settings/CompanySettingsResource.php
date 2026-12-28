@@ -67,14 +67,14 @@ final class CompanySettingsResource extends JsonResource
                 'footer_note' => $this->invoice_footer_note === null ? null : (string) $this->invoice_footer_note,
             ],
             'timezone' => (string)$this->timezone,
-            'default_accounts_receivable_account_id' => $this->default_accounts_receivable_account_id,
-            'default_sales_income_account_id' => $this->default_sales_income_account_id,
-            'default_inventory_asset_account_id' => $this->default_inventory_asset_account_id,
-            'default_cogs_account_id' => $this->default_cogs_account_id,
-            'default_sales_tax_payable_account_id' => $this->default_sales_tax_payable_account_id,
-            'default_check_receipt_account_id' => $this->default_check_receipt_account_id,
-            'default_bank_receipt_account_id' => $this->default_bank_receipt_account_id,
-            'default_online_receipt_account_id' => $this->default_online_receipt_account_id,
+            'default_accounts_receivable_account_id' => $this->accountId('defaultAccountsReceivableAccount'),
+            'default_sales_income_account_id' => $this->accountId('defaultSalesIncomeAccount'),
+            'default_inventory_asset_account_id' => $this->accountId('defaultInventoryAssetAccount'),
+            'default_cogs_account_id' => $this->accountId('defaultCogsAccount'),
+            'default_sales_tax_payable_account_id' => $this->accountId('defaultSalesTaxPayableAccount'),
+            'default_check_receipt_account_id' => $this->accountId('defaultCheckReceiptAccount'),
+            'default_bank_receipt_account_id' => $this->accountId('defaultBankReceiptAccount'),
+            'default_online_receipt_account_id' => $this->accountId('defaultOnlineReceiptAccount'),
             'default_accounts_receivable_account' => $this->whenLoaded(
                 'defaultAccountsReceivableAccount',
                 fn (): ?array => $this->accountSummary($this->defaultAccountsReceivableAccount)
@@ -124,9 +124,14 @@ final class CompanySettingsResource extends JsonResource
         ];
     }
 
+    private function accountId(string $relation): ?string
+    {
+        return $this->accountSummary($this->resource->getRelations()[$relation] ?? null)['id'] ?? null;
+    }
+
     private function accountSummary(?Account $account): ?array
     {
-        if (!$account instanceof Account) {
+        if (!$account instanceof Account || $account->company_id !== $this->resource->getKey()) {
             return null;
         }
 

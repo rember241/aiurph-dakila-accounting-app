@@ -2,11 +2,15 @@
 
 import { useEffect, useMemo, useState } from 'react'
 
-import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Paper } from '@mui/material'
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Paper } from '@mui/material'
 
 import type { GridPaginationModel, GridRowSelectionModel, GridSortModel } from '@mui/x-data-grid'
 
 import { toast, ToastContainer } from 'react-toastify'
+
+import { useSetupCompanyId } from '@/features/(protected)/accounting/setup/setup-company'
+import { useCurrentTenantAccess } from '@/features/auth/access/components/CurrentTenantAccessProvider'
+import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
 
 import CustomPageHeader from '@components/app/CustomPageHeader'
 import getTaxColumns from '@views/(protected)/accounting/setup/taxes/components/TaxColumns'
@@ -17,7 +21,7 @@ import {
   useTaxesQuery
 } from '@/features/(protected)/accounting/setup/taxes/api/taxes.queries'
 import CustomTable from '@components/app/CustomTable'
-import CustomDrawer from '@components/app/CustomDrawer'
+import CustomDrawer from '@components/app/Accounting/CustomDrawer'
 import TaxForm from '@views/(protected)/accounting/setup/taxes/components/TaxForm'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import type {
@@ -26,11 +30,23 @@ import type {
   TaxStatus,
   TaxSubmitValues
 } from '@/features/(protected)/accounting/setup/taxes/model/taxes.types'
-import FilterTabs, { ACTIVE_STATUS_FILTERS } from '@components/app/FilterTabs'
-import FilterSearchField from '@components/app/FilterSearchField'
+import { ACTIVE_STATUS_FILTERS } from '@components/app/Accounting/FilterTabs'
+import StatusFilters from '@components/app/StatusFilters'
 import PromptUserCard from '@components/app/Accounting/PromptUserCard'
 
 function TaxesPage() {
+  const companyId = useSetupCompanyId()
+
+  return <CompanyTaxesPage key={companyId} companyId={companyId} />
+}
+
+function CompanyTaxesPage({ companyId }: { companyId: string }) {
+  const access = useCurrentTenantAccess()
+  const verified = !!companyId && companyId === access.tenantId && !access.isLoading && access.can(APP_ABILITIES.accountingRead)
+  const canCreate = verified && access.can(APP_ABILITIES.accountingCreate)
+  const canEdit = verified && access.can(APP_ABILITIES.accountingWrite)
+  const canDelete = verified && access.can(APP_ABILITIES.accountingDelete)
+
   // Tax drawer state
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false)
 
@@ -79,7 +95,7 @@ function TaxesPage() {
   // Return the user to the first page in the table when searching, sorting, or filtering
   useEffect(() => {
     setPaginationModel(prev => ({ ...prev, page: 0 }))
-  }, [searchText, sortDirection, sortField])
+  }, [searchText, status, sortDirection, sortField])
 
   useEffect(() => {
     setRowSelectionModel({
@@ -92,16 +108,20 @@ function TaxesPage() {
   const columns = useMemo(
     () =>
       getTaxColumns({
-        onEdit: taxRow => {
-          setSelectedTax(taxRow)
-          setIsDrawerOpen(true)
-        },
-        onDelete: taxRow => {
-          setSelectedTax(taxRow)
-          setIsDeleteModalOpen(true)
-        }
+        onEdit: canEdit
+          ? taxRow => {
+              setSelectedTax(taxRow)
+              setIsDrawerOpen(true)
+            }
+          : undefined,
+        onDelete: canDelete
+          ? taxRow => {
+              setSelectedTax(taxRow)
+              setIsDeleteModalOpen(true)
+            }
+          : undefined
       }),
-    []
+    [canEdit, canDelete]
   )
 
   // Fetch taxes
@@ -124,6 +144,8 @@ function TaxesPage() {
 
   // Function to handle submission of a new tax
   const handleCreate = async (newTax: TaxSubmitValues) => {
+    if (!canCreate) return
+
     await toast.promise(createTax(newTax), {
       pending: 'Saving tax...',
       success: 'Tax created!',
@@ -141,7 +163,7 @@ function TaxesPage() {
 
   // Function to handle editing of tax
   const handleEdit = async (taxData: TaxSubmitValues) => {
-    if (selectedTax) {
+    if (canEdit && selectedTax) {
       const modifiedTax: ModifiedTax = {
         id: selectedTax.id,
         data: taxData
@@ -165,7 +187,7 @@ function TaxesPage() {
 
   // Function to delete a tax
   const handleDelete = async () => {
-    if (selectedTax) {
+    if (canDelete && selectedTax) {
       await toast.promise(deleteTax(selectedTax.id), {
         pending: 'Deleting tax...',
         success: 'Tax deleted successfully!',
@@ -183,7 +205,13 @@ function TaxesPage() {
     }
   }
 
-  const filtersDisabled = taxes?.data?.data?.length === 0 && !areFiltersApplied
+  const filtersDisabled = taxes.data?.meta.total === 0 && !areFiltersApplied && !taxes.isPlaceholderData
+
+  const openCreate = () => {
+    if (!canCreate) return
+    setSelectedTax(null)
+    setIsDrawerOpen(true)
+  }
 
   return (
     <>
@@ -192,84 +220,87 @@ function TaxesPage() {
 
       {/* Tax Header */}
       <CustomPageHeader title='Taxes' description='Manage tax rates and rules applied to journal transactions'>
-        <Button
-          variant={'contained'}
-          size={'medium'}
-          startIcon={<i className={'bx-plus'} />}
-          onClick={() => {
-            setSelectedTax(null)
-            setIsDrawerOpen(true)
-          }}
-        >
-          New Tax
-        </Button>
+        {canCreate && (
+          <Button variant='contained' size='medium' startIcon={<i className='bx-plus' />} onClick={openCreate}>
+            New Tax
+          </Button>
+        )}
       </CustomPageHeader>
 
       {/* Create/Edit Tax Drawer */}
-      <CustomDrawer
-        width={450}
-        title={selectedTax ? 'Edit Tax' : 'Create New Tax'}
-        open={isDrawerOpen}
-        subtitle={selectedTax ? 'Modify the details of this tax' : 'Define a new tax rate'}
-        onClose={handleClose}
-      >
-        <TaxForm
-          onCreate={handleCreate}
-          taxToEdit={selectedTax}
-          handleClose={handleClose}
-          isSubmitting={isCreateTaxPending || isEditTaxPending}
-          onEdit={modifiedTax => {
-            if (selectedTax?.isUsed) {
-              setModifiedTaxValues(modifiedTax)
-              setIsEditModalOpen(true)
-            } else {
-              handleEdit(modifiedTax)
-            }
-          }}
-        />
-      </CustomDrawer>
-
-      <Paper sx={{ mb: 5, pt: 2 }}>
-        <FilterTabs
-          label='Tax status'
-          value={status}
-          onChange={setStatus}
-          options={ACTIVE_STATUS_FILTERS}
-          disabled={filtersDisabled}
-        />
-        <div className='p-3 sm:p-5'>
-          <FilterSearchField
-            label='Search taxes'
-            placeholder='Search by tax name'
-            disabled={filtersDisabled}
-            value={searchText}
-            onChange={setSearchText}
+      {(selectedTax ? canEdit : canCreate) && (
+        <CustomDrawer
+          width={450}
+          title={selectedTax ? 'Edit Tax' : 'Create New Tax'}
+          open={isDrawerOpen}
+          showCloseButton={!isCreateTaxPending && !isEditTaxPending}
+          subtitle={selectedTax ? 'Modify the details of this tax' : 'Define a new tax rate'}
+          onClose={handleClose}
+        >
+          <TaxForm
+            onCreate={handleCreate}
+            taxToEdit={selectedTax}
+            handleClose={handleClose}
+            isSubmitting={isCreateTaxPending || isEditTaxPending}
+            onEdit={modifiedTax => {
+              if (selectedTax?.isUsed) {
+                setModifiedTaxValues(modifiedTax)
+                setIsEditModalOpen(true)
+              } else {
+                handleEdit(modifiedTax)
+              }
+            }}
           />
-        </div>
-      </Paper>
+        </CustomDrawer>
+      )}
 
-      {taxes?.data?.data?.length === 0 && !areFiltersApplied ? (
+      <StatusFilters
+        mb={4}
+        label='Tax status'
+        value={status}
+        onChange={setStatus}
+        options={ACTIVE_STATUS_FILTERS}
+        disabled={filtersDisabled}
+        search={{
+          label: 'Search taxes',
+          placeholder: 'Search by tax name',
+          value: searchText,
+          onChange: setSearchText
+        }}
+        onReset={
+          searchText || status
+            ? () => {
+                setSearchText('')
+                setStatus('')
+              }
+            : undefined
+        }
+      />
+
+      {taxes.isError ? (
+        <Alert severity='error' action={<Button onClick={() => void taxes.refetch()}>Retry</Button>}>
+          Unable to load taxes.
+        </Alert>
+      ) : canCreate && filtersDisabled ? (
         <PromptUserCard
           icon='bx-receipt'
           mainText='No taxes found'
           subText='Add one to manage and apply taxes in your transactions.'
           buttonText='Create Tax'
-          buttonAction={() => {
-            setSelectedTax(null)
-            setIsDrawerOpen(true)
-          }}
+          buttonAction={openCreate}
         />
       ) : (
         <>
           {/* Table Section */}
           <Paper>
             <CustomTable
+              aria-label='Taxes'
               columns={columns}
               sortingMode='server'
               sortModel={sortModel}
               paginationMode='server'
-              loading={taxes.isFetching}
-              rows={taxes?.data?.data ?? []}
+              loading={taxes.isFetching || searchText !== debouncedSearchText}
+              rows={taxes.isPlaceholderData || searchText !== debouncedSearchText ? [] : (taxes.data?.data ?? [])}
               onSortModelChange={setSortModel}
               paginationModel={paginationModel}
               rowCount={taxes?.data?.meta.total ?? 0}
@@ -283,7 +314,7 @@ function TaxesPage() {
       )}
 
       {/* Edit Confirmation Modal */}
-      <Dialog disableEscapeKeyDown open={isEditModalOpen} onClose={() => setIsEditModalOpen(false)}>
+      <Dialog disableEscapeKeyDown open={canEdit && isEditModalOpen} onClose={() => setIsEditModalOpen(false)}>
         <DialogTitle>Confirm Update</DialogTitle>
         <DialogContent>
           <DialogContentText>
@@ -319,7 +350,7 @@ function TaxesPage() {
       </Dialog>
 
       {/* Delete Confirmation Modal */}
-      <Dialog disableEscapeKeyDown open={isDeleteModalOpen} onClose={() => setIsDeleteModalOpen(false)}>
+      <Dialog disableEscapeKeyDown open={canDelete && isDeleteModalOpen} onClose={() => setIsDeleteModalOpen(false)}>
         <DialogTitle>Confirm Delete</DialogTitle>
         <DialogContent>
           <DialogContentText>

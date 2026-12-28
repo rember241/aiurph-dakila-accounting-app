@@ -1,16 +1,15 @@
 import { Fragment, useState } from 'react'
 
-import type { Dayjs } from 'dayjs'
 import dayjs from 'dayjs'
 
 import {
   Alert,
   IconButton,
-  Skeleton,
   Stack,
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableRow,
   Typography
@@ -20,19 +19,27 @@ import type {
   CashFlowData,
   CashFlowSection
 } from '@/features/(protected)/accounting/reports/cash-flow/model/cash-flow.types'
-import { currencyFormatter } from '@/utils/currencyFormatter'
+import {
+  formatReportMoney,
+  formatVariancePercent,
+  ReportDecimal,
+  type ReportAmount
+} from '@/features/(protected)/accounting/reports/report-money'
 import { CashFlowJournalEntriesCollapse } from '@components/app/Accounting/AccountJournalEntriesCollapse'
 
-// Props for this functional component
-interface ReportProps {
-  data: CashFlowData | undefined
-  companyName: string
-  loading: boolean
-  startDate: Dayjs
-  endDate: Dayjs
+export function cashFlowNeedsReview(data: CashFlowData) {
+  return [data, data.comparison].some(
+    period =>
+      period &&
+      (period.reconciliationDifference == null ||
+        new ReportDecimal(period.reconciliationDifference).abs().gte('0.01') ||
+        !!period.warnings?.length ||
+        !!period.unmappedTransactions?.length ||
+        !!period.unmappedAccounts?.length)
+  )
 }
 
-function CashFlowReportView({ data, companyName, loading, startDate, endDate }: ReportProps) {
+function CashFlowReportView({ data }: { data: CashFlowData }) {
   // Keys of the cash flow lines whose journal entries are currently expanded
   const [expandedLineKeys, setExpandedLineKeys] = useState<Set<string>>(new Set())
 
@@ -46,70 +53,24 @@ function CashFlowReportView({ data, companyName, loading, startDate, endDate }: 
     })
   }
 
-  // String formats of the dates
-  const startDateText = startDate.format('MMMM DD, YYYY')
-  const endDateText = endDate.format('MMMM DD, YYYY')
+  const comparison = data.comparison
+  const hasComparison = !!comparison
+  const sections = data.sections ?? buildLegacySections(data)
+  const periods = [{ label: 'Current period', report: data }]
 
-  // Display skeleton if report data is still loading
-  if (loading) {
-    return (
-      <>
-        <Skeleton width='100%' height='100px' />
-        <Skeleton width='100%' height='60px' />
-        <Skeleton width='100%' height='60px' />
-        <Skeleton width='100%' height='60px' />
-      </>
-    )
-  }
-
-  const hasComparison = Boolean(data?.comparisonPeriod && data?.comparison && data?.sections?.length)
-
-  const comparisonStartText = data?.comparisonPeriod?.startDate
-    ? dayjs(data.comparisonPeriod.startDate).format('MMMM DD, YYYY')
-    : ''
-
-  const comparisonEndText = data?.comparisonPeriod?.endDate
-    ? dayjs(data.comparisonPeriod.endDate).format('MMMM DD, YYYY')
-    : ''
-
-  const comparisonPeriodText =
-    comparisonStartText && comparisonEndText
-      ? comparisonStartText === comparisonEndText
-        ? comparisonStartText
-        : `${comparisonStartText} to ${comparisonEndText}`
-      : ''
-
-  const sections = data?.sections ?? buildLegacySections(data)
-  const warnings = data?.warnings ?? []
-  const unmappedTransactions = data?.unmappedTransactions ?? []
-  const hasReviewItems = warnings.length > 0 || unmappedTransactions.length > 0
+  if (comparison) periods.push({ label: 'Comparison period', report: comparison })
 
   return (
-    <Stack alignItems='center' justifyContent='flex-start'>
-      <Stack className='report-screen-heading' sx={{ mb: 5 }} alignItems='center' justifyContent='center'>
-        <Typography variant='h5'>{companyName}</Typography>
-        <Typography variant='subtitle1'>Cash Flow Statement</Typography>
-        <Typography variant='subtitle2'>
-          {startDate.isSame(endDate) ? `From today (${startDateText})` : `From  ${startDateText} to ${endDateText}`}
-        </Typography>
-        {hasComparison && (
-          <Typography variant='caption' color='text.secondary'>
-            Compared with {comparisonPeriodText}
-          </Typography>
-        )}
-      </Stack>
-
-      <Stack width={hasComparison ? '100%' : '75%'}>
-        {hasReviewItems && (
-          <Stack gap={2} sx={{ mb: 4 }}>
-            {warnings.map(warning => (
-              <Alert key={warning} severity='warning'>
-                {warning}
-              </Alert>
-            ))}
-          </Stack>
-        )}
-
+    <Stack gap={3} sx={{ '& .MuiTableContainer-root': { '@media print': { overflow: 'visible' } } }}>
+      {periods.map(({ label, report }) =>
+        report.warnings?.length ? (
+          <Alert key={label} severity='warning'>
+            {hasComparison && <strong>{label}: </strong>}
+            {report.warnings.join(' ')}
+          </Alert>
+        ) : null
+      )}
+      <TableContainer role='region' aria-label='Cash flow by activity' tabIndex={0}>
         <Table>
           {/* Table Header */}
           <TableHead sx={{ backgroundColor: 'primary.main' }}>
@@ -118,7 +79,7 @@ function CashFlowReportView({ data, companyName, loading, startDate, endDate }: 
               {hasComparison ? (
                 <>
                   <TableCell align='right'>CURRENT PERIOD</TableCell>
-                  <TableCell align='right'>PREVIOUS PERIOD</TableCell>
+                  <TableCell align='right'>COMPARISON PERIOD</TableCell>
                   <TableCell align='right'>VARIANCE</TableCell>
                   <TableCell align='right'>VARIANCE %</TableCell>
                 </>
@@ -135,15 +96,17 @@ function CashFlowReportView({ data, companyName, loading, startDate, endDate }: 
               <TableCell>Beginning Cash Balance</TableCell>
               {hasComparison ? (
                 <>
-                  <TableCell align='right'>{currencyFormatter.format(data?.openingBalance ?? 0)}</TableCell>
-                  <TableCell align='right'>{currencyFormatter.format(data?.comparison?.openingBalance ?? 0)}</TableCell>
+                  <TableCell align='right'>{formatReportMoney(data.openingBalance)}</TableCell>
+                  <TableCell align='right'>{formatReportMoney(comparison.openingBalance)}</TableCell>
                   <TableCell align='right'>
-                    {currencyFormatter.format((data?.openingBalance ?? 0) - (data?.comparison?.openingBalance ?? 0))}
+                    {formatReportMoney(new ReportDecimal(data.openingBalance).minus(comparison.openingBalance))}
                   </TableCell>
-                  <TableCell align='right'>{formatVariancePercent(data?.openingBalance ?? 0, data?.comparison?.openingBalance ?? 0)}</TableCell>
+                  <TableCell align='right'>
+                    {formatVariancePercent(data.openingBalance, comparison.openingBalance)}
+                  </TableCell>
                 </>
               ) : (
-                <TableCell align='right'>{currencyFormatter.format(data?.openingBalance ?? 0)}</TableCell>
+                <TableCell align='right'>{formatReportMoney(data.openingBalance)}</TableCell>
               )}
             </TableRow>
 
@@ -167,7 +130,8 @@ function CashFlowReportView({ data, companyName, loading, startDate, endDate }: 
                             <IconButton
                               size='small'
                               onClick={() => toggleLine(lineKey)}
-                              aria-label={isExpanded ? 'Collapse journal entries' : 'Expand journal entries'}
+                              aria-expanded={isExpanded}
+                              aria-label={`${isExpanded ? 'Collapse' : 'Expand'} journal entries for ${item.accountName}`}
                             >
                               <i
                                 className='bx-chevron-right'
@@ -184,13 +148,13 @@ function CashFlowReportView({ data, companyName, loading, startDate, endDate }: 
                         {hasComparison ? (
                           <>
                             <TableCell align='right' sx={{ borderBottom: 'none' }}>
-                              {currencyFormatter.format(item.currentAmount)}
+                              {formatReportMoney(item.currentAmount)}
                             </TableCell>
                             <TableCell align='right' sx={{ borderBottom: 'none' }}>
-                              {currencyFormatter.format(item.previousAmount ?? 0)}
+                              {formatReportMoney(item.previousAmount)}
                             </TableCell>
                             <TableCell align='right' sx={{ borderBottom: 'none' }}>
-                              {currencyFormatter.format(item.varianceAmount ?? 0)}
+                              {formatReportMoney(item.varianceAmount)}
                             </TableCell>
                             <TableCell align='right' sx={{ borderBottom: 'none' }}>
                               {formatPercent(item.variancePercent)}
@@ -198,7 +162,7 @@ function CashFlowReportView({ data, companyName, loading, startDate, endDate }: 
                           </>
                         ) : (
                           <TableCell align='right' sx={{ borderBottom: 'none' }}>
-                            {currencyFormatter.format(item.currentAmount)}
+                            {formatReportMoney(item.currentAmount)}
                           </TableCell>
                         )}
                       </TableRow>
@@ -215,13 +179,13 @@ function CashFlowReportView({ data, companyName, loading, startDate, endDate }: 
                   <TableCell>Net Cash from {section.label}</TableCell>
                   {hasComparison ? (
                     <>
-                      <TableCell align='right'>{currencyFormatter.format(section.currentTotal)}</TableCell>
-                      <TableCell align='right'>{currencyFormatter.format(section.previousTotal ?? 0)}</TableCell>
-                      <TableCell align='right'>{currencyFormatter.format(section.varianceAmount ?? 0)}</TableCell>
+                      <TableCell align='right'>{formatReportMoney(section.currentTotal)}</TableCell>
+                      <TableCell align='right'>{formatReportMoney(section.previousTotal)}</TableCell>
+                      <TableCell align='right'>{formatReportMoney(section.varianceAmount)}</TableCell>
                       <TableCell align='right'>{formatPercent(section.variancePercent)}</TableCell>
                     </>
                   ) : (
-                    <TableCell align='right'>{currencyFormatter.format(section.currentTotal)}</TableCell>
+                    <TableCell align='right'>{formatReportMoney(section.currentTotal)}</TableCell>
                   )}
                 </TableRow>
               </Fragment>
@@ -229,73 +193,103 @@ function CashFlowReportView({ data, companyName, loading, startDate, endDate }: 
 
             {/* Net Change and Ending Balance */}
             <TableRow>
-              <TableCell>Net Change in Cash</TableCell>
+              <TableCell>Net classified cash flow</TableCell>
               {hasComparison ? (
                 <>
-                  <TableCell align='right'>{currencyFormatter.format(data?.netChange ?? 0)}</TableCell>
-                  <TableCell align='right'>{currencyFormatter.format(data?.comparison?.netChange ?? 0)}</TableCell>
+                  <TableCell align='right'>{formatReportMoney(data.netChange)}</TableCell>
+                  <TableCell align='right'>{formatReportMoney(comparison.netChange)}</TableCell>
                   <TableCell align='right'>
-                    {currencyFormatter.format(data?.summary?.netCashFlowVariance ?? 0)}
+                    {formatReportMoney(data.summary?.netCashFlowVariance)}
                   </TableCell>
-                  <TableCell align='right'>{formatVariancePercent(data?.netChange ?? 0, data?.comparison?.netChange ?? 0)}</TableCell>
+                  <TableCell align='right'>
+                    {formatVariancePercent(data.netChange, comparison.netChange)}
+                  </TableCell>
                 </>
               ) : (
-                <TableCell align='right'>{currencyFormatter.format(data?.netChange ?? 0)}</TableCell>
+                <TableCell align='right'>{formatReportMoney(data.netChange)}</TableCell>
               )}
+            </TableRow>
+            {cashFlowNeedsReview(data) && (
+              <TableRow>
+                <TableCell>Reconciliation difference</TableCell>
+                {periods.map(({ label, report }) => (
+                  <TableCell key={label} align='right'>
+                    {formatReportMoney(report.reconciliationDifference)}
+                  </TableCell>
+                ))}
+                {hasComparison && <TableCell colSpan={2} />}
+              </TableRow>
+            )}
+            <TableRow>
+              <TableCell>Actual change in cash</TableCell>
+              {periods.map(({ label, report }) => (
+                <TableCell key={label} align='right'>
+                  {formatReportMoney(new ReportDecimal(report.endingBalance).minus(report.openingBalance))}
+                </TableCell>
+              ))}
+              {hasComparison && <TableCell colSpan={2} />}
             </TableRow>
             <TableRow>
               <TableCell>Ending Cash Balance</TableCell>
               {hasComparison ? (
                 <>
-                  <TableCell align='right'>{currencyFormatter.format(data?.endingBalance ?? 0)}</TableCell>
-                  <TableCell align='right'>{currencyFormatter.format(data?.comparison?.endingBalance ?? 0)}</TableCell>
-                  <TableCell align='right'>{currencyFormatter.format(data?.summary?.endingCashVariance ?? 0)}</TableCell>
-                  <TableCell align='right'>{formatVariancePercent(data?.endingBalance ?? 0, data?.comparison?.endingBalance ?? 0)}</TableCell>
+                  <TableCell align='right'>{formatReportMoney(data.endingBalance)}</TableCell>
+                  <TableCell align='right'>{formatReportMoney(comparison.endingBalance)}</TableCell>
+                  <TableCell align='right'>
+                    {formatReportMoney(data.summary?.endingCashVariance)}
+                  </TableCell>
+                  <TableCell align='right'>
+                    {formatVariancePercent(data.endingBalance, comparison.endingBalance)}
+                  </TableCell>
                 </>
               ) : (
-                <TableCell align='right'>{currencyFormatter.format(data?.endingBalance ?? 0)}</TableCell>
+                <TableCell align='right'>{formatReportMoney(data.endingBalance)}</TableCell>
               )}
             </TableRow>
           </TableBody>
         </Table>
+      </TableContainer>
 
-        {unmappedTransactions.length > 0 && (
-          <Stack sx={{ mt: 6 }}>
+      {periods.map(({ label, report }) =>
+        report.unmappedTransactions?.length ? (
+          <Stack key={label}>
             <Typography variant='subtitle2' sx={{ mb: 2 }}>
-              Unmapped Cash Movements
+              Unmapped Cash Movements{hasComparison ? ` · ${label}` : ''}
             </Typography>
-            <Table size='small'>
-              <TableHead>
-                <TableRow>
-                  <TableCell>Date</TableCell>
-                  <TableCell>Journal Entry</TableCell>
-                  <TableCell>Reason</TableCell>
-                  <TableCell align='right'>Amount</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {unmappedTransactions.map(transaction => (
-                  <TableRow key={`${transaction.journalEntryId}-${transaction.amount}`}>
-                    <TableCell>{dayjs(transaction.entryDate).format('MMM DD, YYYY')}</TableCell>
-                    <TableCell>{transaction.journalNumber}</TableCell>
-                    <TableCell>{transaction.reason}</TableCell>
-                    <TableCell align='right'>{currencyFormatter.format(transaction.amount)}</TableCell>
+            <TableContainer role='region' aria-label={`Unmapped cash movements: ${label}`} tabIndex={0}>
+              <Table size='small'>
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Date</TableCell>
+                    <TableCell>Journal Entry</TableCell>
+                    <TableCell>Reason</TableCell>
+                    <TableCell align='right'>Amount</TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHead>
+                <TableBody>
+                  {report.unmappedTransactions.map(transaction => (
+                    <TableRow key={`${transaction.journalEntryId}-${transaction.amount}`}>
+                      <TableCell>{dayjs(transaction.entryDate).format('MMM DD, YYYY')}</TableCell>
+                      <TableCell>{transaction.journalNumber}</TableCell>
+                      <TableCell>{transaction.reason}</TableCell>
+                      <TableCell align='right'>{formatReportMoney(transaction.amount)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
           </Stack>
-        )}
-      </Stack>
+        ) : null
+      )}
     </Stack>
   )
 }
 
-function buildLegacySections(data: CashFlowData | undefined): CashFlowSection[] {
-  const sectionDefinitions: Array<{ key: CashFlowSection['key']; label: string; total: number }> = [
-    { key: 'operating', label: 'Operating Activities', total: data?.operatingTotal ?? 0 },
-    { key: 'investing', label: 'Investing Activities', total: data?.investingTotal ?? 0 },
-    { key: 'financing', label: 'Financing Activities', total: data?.financingTotal ?? 0 }
+function buildLegacySections(data: CashFlowData): CashFlowSection[] {
+  const sectionDefinitions: Array<{ key: CashFlowSection['key']; label: string; total: ReportAmount }> = [
+    { key: 'operating', label: 'Operating Activities', total: data.operatingTotal },
+    { key: 'investing', label: 'Investing Activities', total: data.investingTotal },
+    { key: 'financing', label: 'Financing Activities', total: data.financingTotal }
   ]
 
   return sectionDefinitions.map(section => ({
@@ -322,12 +316,6 @@ function buildLegacySections(data: CashFlowData | undefined): CashFlowSection[] 
 
 function formatPercent(value: number | null | undefined): string {
   return typeof value === 'number' ? `${value.toFixed(2)}%` : '—'
-}
-
-function formatVariancePercent(current: number, previous: number): string {
-  if (Math.abs(previous) < 0.01) return '—'
-
-  return `${(((current - previous) / Math.abs(previous)) * 100).toFixed(2)}%`
 }
 
 export default CashFlowReportView

@@ -17,9 +17,7 @@ function EditConfirmationModal({ open, onClose, onCancel, onConfirm }: ModalProp
           <span style={{ fontWeight: 'bold', textDecoration: 'underline' }}>
             This journal number has been used in previous transactions.
           </span>{' '}
-          Editing it will archive the current record and create a new one with your changes. This ensures that existing
-          transactions referencing this journal number remain consistent. This will also reset the starting number back
-          to 1. This cannot be undone.
+          Saving these changes keeps the prefix, next number and existing journal entries unchanged.
         </DialogContentText>
       </DialogContent>
       <DialogActions>

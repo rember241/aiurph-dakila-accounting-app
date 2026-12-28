@@ -11,6 +11,7 @@ final readonly class UpdateFiscalYearData
         public string           $code,
         public string           $name,
         public FiscalYearStatus $targetStatus,
+        public ?string $reason = null,
     )
     {
     }
@@ -22,6 +23,7 @@ final readonly class UpdateFiscalYearData
             code: (string)$payload['code'],
             name: (string)$payload['name'],
             targetStatus: FiscalYearStatus::from((string)$payload['status']),
+            reason: $payload['reason'] ?? null,
         );
     }
 }

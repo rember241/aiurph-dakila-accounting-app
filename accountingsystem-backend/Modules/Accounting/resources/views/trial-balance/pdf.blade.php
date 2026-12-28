@@ -1,3 +1,4 @@
+@use('Modules\Accounting\Exports\ExportAmount')
 <!doctype html>
 <html lang="en">
     <head>
@@ -10,7 +11,7 @@
         <style>
             /* PDF settings */
             @page {
-                margin: 72pt; /* 1 inch margin on all sides of the paper */
+                margin: 72pt 36pt;
             }
 
             body {
@@ -38,6 +39,11 @@
                 border-spacing: 1px;
             }
 
+            thead { display: table-header-group; }
+            th, td { padding: 3pt 5pt; }
+            td:not(:first-child) { white-space: nowrap; }
+            tfoot tr { page-break-before: avoid; }
+
             .col-account-name {
                 width: 40%;
                 text-align: left;
@@ -47,7 +53,7 @@
             }
 
             .col-balance {
-                width: 20%;
+                width: 30%;
                 text-align: right;
                 background-color: black;
                 color: white;
@@ -62,6 +68,7 @@
             }
 
             .cell-account-name {
+                overflow-wrap: anywhere;
                 padding-left: 16px;
             }
         </style>
@@ -75,6 +82,9 @@
         </header>
 
         <main>
+            @if(!empty($currencyReview))
+                <p><strong>{{ $currencyReview }}</strong></p>
+            @endif
             <table>
                 <thead>
                     <tr>
@@ -94,15 +104,15 @@
                             <td class="cell-account-name">{{$account['name']}}</td>
                             <td style="text-align: right">
                                 {{
-                                    $account['debit'] > 0
-                                        ? Number::currency($account['debit'], in: 'PHP', locale: 'en_PH')
+                                    $account['debit'] !== '0.00'
+                                        ? ExportAmount::ledgerUnits($account['debit'])
                                         : ''
                                 }}
                             </td>
                             <td style="text-align: right">
                                 {{
-                                    $account['credit'] > 0
-                                        ? Number::currency($account['credit'], in: 'PHP', locale: 'en_PH')
+                                    $account['credit'] !== '0.00'
+                                        ? ExportAmount::ledgerUnits($account['credit'])
                                         : ''
                                 }}
                             </td>
@@ -118,15 +128,15 @@
                             <td class="cell-account-name">{{$account['name']}}</td>
                             <td style="text-align: right">
                                 {{
-                                    $account['debit'] > 0
-                                        ? Number::currency($account['debit'], in: 'PHP', locale: 'en_PH')
+                                    $account['debit'] !== '0.00'
+                                        ? ExportAmount::ledgerUnits($account['debit'])
                                         : ''
                                 }}
                             </td>
                             <td style="text-align: right">
                                 {{
-                                    $account['credit'] > 0
-                                        ? Number::currency($account['credit'], in: 'PHP', locale: 'en_PH')
+                                    $account['credit'] !== '0.00'
+                                        ? ExportAmount::ledgerUnits($account['credit'])
                                         : ''
                                 }}
                             </td>
@@ -142,15 +152,15 @@
                             <td class="cell-account-name">{{$account['name']}}</td>
                             <td style="text-align: right">
                                 {{
-                                    $account['debit'] > 0
-                                        ? Number::currency($account['debit'], in: 'PHP', locale: 'en_PH')
+                                    $account['debit'] !== '0.00'
+                                        ? ExportAmount::ledgerUnits($account['debit'])
                                         : ''
                                 }}
                             </td>
                             <td style="text-align: right">
                                 {{
-                                    $account['credit'] > 0
-                                        ? Number::currency($account['credit'], in: 'PHP', locale: 'en_PH')
+                                    $account['credit'] !== '0.00'
+                                        ? ExportAmount::ledgerUnits($account['credit'])
                                         : ''
                                 }}
                             </td>
@@ -166,15 +176,15 @@
                             <td class="cell-account-name">{{$account['name']}}</td>
                             <td style="text-align: right">
                                 {{
-                                    $account['debit'] > 0
-                                        ? Number::currency($account['debit'], in: 'PHP', locale: 'en_PH')
+                                    $account['debit'] !== '0.00'
+                                        ? ExportAmount::ledgerUnits($account['debit'])
                                         : ''
                                 }}
                             </td>
                             <td style="text-align: right">
                                 {{
-                                    $account['credit'] > 0
-                                        ? Number::currency($account['credit'], in: 'PHP', locale: 'en_PH')
+                                    $account['credit'] !== '0.00'
+                                        ? ExportAmount::ledgerUnits($account['credit'])
                                         : ''
                                 }}
                             </td>
@@ -190,15 +200,15 @@
                             <td class="cell-account-name">{{$account['name']}}</td>
                             <td style="text-align: right">
                                 {{
-                                    $account['debit'] > 0
-                                        ? Number::currency($account['debit'], in: 'PHP', locale: 'en_PH')
+                                    $account['debit'] !== '0.00'
+                                        ? ExportAmount::ledgerUnits($account['debit'])
                                         : ''
                                 }}
                             </td>
                             <td style="text-align: right">
                                 {{
-                                    $account['credit'] > 0
-                                        ? Number::currency($account['credit'], in: 'PHP', locale: 'en_PH')
+                                    $account['credit'] !== '0.00'
+                                        ? ExportAmount::ledgerUnits($account['credit'])
                                         : ''
                                 }}
                             </td>
@@ -212,12 +222,12 @@
                         <td class="col-account-name">TOTAL</td>
                         <td class="col-balance">
                             {{
-                                Number::currency($totalDebit, in: 'PHP', locale: 'en_PH')
+                                ExportAmount::ledgerUnits($totalDebit)
                             }}
                         </td>
                         <td class="col-balance">
                             {{
-                                Number::currency($totalCredit, in: 'PHP', locale: 'en_PH')
+                                ExportAmount::ledgerUnits($totalCredit)
                             }}
                         </td>
                     </tr>

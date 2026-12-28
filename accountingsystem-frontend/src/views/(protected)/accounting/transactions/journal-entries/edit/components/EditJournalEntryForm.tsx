@@ -1,11 +1,12 @@
 // TODO: Refactor entire form since most code is duplicated with CreateJournalEntryForm
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
-import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form'
+import { Controller, useFieldArray, useForm } from 'react-hook-form'
 
 import { zodResolver } from '@hookform/resolvers/zod'
 
 import {
+  Alert,
   Autocomplete,
   Button,
   MenuItem,
@@ -26,7 +27,7 @@ import { DatePicker, LocalizationProvider } from '@mui/x-date-pickers'
 
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs'
 
-import { toast } from 'react-toastify'
+import { journalError, journalIssue, journalPermissions } from '../../components/JournalEditor'
 
 import type {
   EditEntryFormValues,
@@ -37,11 +38,12 @@ import type { TaxColumn } from '@/features/(protected)/accounting/setup/taxes/mo
 
 import { EditJournalEntrySchema } from '@/features/(protected)/accounting/transactions/journal-entries/model/journal-entries.schema'
 
+import { useCurrentTenantAccess } from '@/features/auth/access/components/CurrentTenantAccessProvider'
 import JournalItemRow from '../../components/JournalItemRow'
-import { currencyFormatter } from '@/utils/journal-entries/currencyFormatter'
+import { currencyFormatter, journalUnits } from '@/utils/journal-entries/currencyFormatter'
 
 import CustomModal from '@components/app/CustomModal'
-import { computeTaxTotals } from '@/utils/journal-entries/computeTaxTotals'
+import { journalBalance } from '@/features/(protected)/accounting/transactions/journal-entries/model/journal-balance'
 import type { AccountGroup } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
 
 // Props to pass into this component
@@ -50,9 +52,11 @@ interface FormProps {
   fundSources: FundSourceColumn[]
   taxes: TaxColumn[]
   accounts: AccountGroup[]
+  blocked: boolean
+  error: string
   isSubmitting: boolean
   isSuccess: boolean
-  onSubmit: (entryData: EditEntrySubmitValues) => void
+  onSubmit: (entryData: EditEntrySubmitValues) => Promise<void>
   onClose: () => void
 }
 
@@ -77,23 +81,27 @@ function EditJournalEntryForm({
   fundSources,
   taxes,
   accounts,
+  blocked,
+  error,
   isSubmitting,
   isSuccess,
   onSubmit,
   onClose
 }: FormProps) {
+  const rights = journalPermissions(useCurrentTenantAccess().can)
+  const [validationError, setValidationError] = useState('')
+
   // Form hook
   const {
-    reset,
     watch,
     control,
     register,
     setValue,
     handleSubmit,
-    formState: { isDirty }
+    formState: { isDirty, isSubmitting: validating }
   } = useForm<EditEntryFormValues>({
-    resolver: zodResolver(EditJournalEntrySchema),
-    defaultValues: defaultValues
+    resolver: zodResolver(EditJournalEntrySchema.refine(data => journalBalance(data.journalItems, taxes, accounts).canSubmit)),
+    defaultValues
   })
 
   // Tracks the initial row count of the defaultValues to only autofocus newly appended rows
@@ -111,46 +119,48 @@ function EditJournalEntryForm({
   // Function to add a new row in the journal item table
   const handleAddRow = () => append({ accountId: '', description: '', taxId: '', debit: '0.00', credit: '0.00' })
 
-  // Sets the default values of the form when the data of the entry to be edited is fetched
-  useEffect(() => {
-    if (defaultValues) reset(defaultValues)
-  }, [defaultValues, reset])
-
   // Cancel modal state
   const [isCancelModalOpen, setIsCancelModalOpen] = useState<boolean>(false)
   const [isDiscarding, setIsDiscarding] = useState<boolean>(false)
 
-  // Total balance states
-  const [isTotalBalanced, setIsTotalBalanced] = useState<boolean>(false)
-  const [balanceDifference, setBalanceDifference] = useState<string>('0')
+  const entry = watch()
 
-  // Used to watch the journalItems array and check if debits and credits are equal
-  const journalItems = useWatch({ control, name: 'journalItems' })
-  const debitSubTotal = journalItems?.reduce((sum, item) => sum + (Number(item.debit) || 0), 0) || 0
-  const creditSubTotal = journalItems?.reduce((sum, item) => sum + (Number(item.credit) || 0), 0) || 0
+  const {
+    errors,
+    canSubmit,
+    balanceDifference,
+    debitSubTotal,
+    creditSubTotal,
+    taxTotals,
+    debitTotalWithTax,
+    creditTotalWithTax
+  } = journalBalance(entry.journalItems, taxes, accounts)
 
-  // Compute tax totals grouped by taxId
-  const taxTotals = computeTaxTotals(journalItems, taxes) ?? {}
+  const issue = journalIssue(entry, canSubmit, accounts, fundSources)
+  const locked = isSubmitting || isSuccess || validating
+  const disabled = !!issue || blocked || locked || !rights.edit || !isDirty
 
-  // Compute the total of the debit and credit side with taxes
-  const debitTotalWithTax = taxTotals.reduce((sum, t) => sum + t.debit, debitSubTotal)
-  const creditTotalWithTax = taxTotals.reduce((sum, t) => sum + t.credit, creditSubTotal)
-
-  // Checks the balance of debit and credit totals with tax
-  useEffect(() => {
-    const isBalanced =
-      Math.round(debitTotalWithTax * 100) === Math.round(creditTotalWithTax * 100) &&
-      debitTotalWithTax + creditTotalWithTax !== 0
-
-    setIsTotalBalanced(isBalanced)
-    setBalanceDifference(Math.abs(debitTotalWithTax - creditTotalWithTax).toFixed(2))
-  }, [debitTotalWithTax, creditTotalWithTax])
+  function submit(status: 'posted' | 'draft') {
+    if (disabled || (status === 'posted' && !rights.post)) return
+    setValidationError('')
+    setValue('status', status)
+    void handleSubmit(
+      data => onSubmit(data as EditEntrySubmitValues),
+      () => setValidationError('Check the date, required fields and line amounts before saving.')
+    )().catch(reason => setValidationError(journalError(reason)))
+  }
 
   return (
     <>
-      <Stack spacing={5} onSubmit={event => event.preventDefault()} component='form' alignItems='stretch' justifyContent='flex-start'>
+      <Stack
+        spacing={5}
+        onSubmit={event => event.preventDefault()}
+        component='form'
+        alignItems='stretch'
+        justifyContent='flex-start'
+      >
         {/* Entry Details */}
-        <Paper sx={{ p: 4, gap: 8, display: 'flex', justifyContent: 'space-between' }}>
+        <Paper sx={{ p: 4, gap: 8, display: 'flex', flexDirection: { xs: 'column', md: 'row' } }}>
           {/* Left Column */}
           <Stack spacing={4} sx={{ flex: 2 }}>
             <Stack spacing={2}>
@@ -159,14 +169,13 @@ function EditJournalEntryForm({
                 direction='row'
                 sx={{ gap: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}
               >
-                <TextField disabled fullWidth size='small' sx={{ flex: 1 }} {...register('prefix')} />
+                <TextField disabled fullWidth size='small' sx={{ flex: 1 }} value={defaultValues.prefix} />
                 -
                 <TextField
                   disabled
                   fullWidth
                   size='small'
                   sx={{ flex: 1 }}
-                  {...register('journalNumber')}
                   value={String(journalNumber).padStart(4, '0')}
                 />
               </Stack>
@@ -181,7 +190,7 @@ function EditJournalEntryForm({
                   render={({ field, fieldState }) => (
                     <DatePicker
                       value={field.value}
-                      disabled={isSubmitting || isSuccess}
+                      disabled={locked}
                       onChange={newDate => field.onChange(newDate)}
                       slotProps={{
                         textField: {
@@ -202,13 +211,7 @@ function EditJournalEntryForm({
                 name='type'
                 control={control}
                 render={({ field, fieldState }) => (
-                  <Select
-                    {...field}
-                    fullWidth
-                    size='small'
-                    error={!!fieldState.error}
-                    disabled={isSubmitting || isSuccess}
-                  >
+                  <Select {...field} fullWidth size='small' error={!!fieldState.error} disabled={locked}>
                     {journalTypes.map(type => (
                       <MenuItem key={type.value} value={type.value}>
                         {type.label}
@@ -229,7 +232,7 @@ function EditJournalEntryForm({
                     openOnFocus
                     size='small'
                     options={fundSources}
-                    disabled={isSubmitting || isSuccess}
+                    disabled={locked}
                     getOptionLabel={fundSource => fundSource.name}
                     value={fundSources.find(fundSource => fundSource.id === value) || null}
                     isOptionEqualToValue={(fundSource, value) => fundSource.id === value.id}
@@ -250,7 +253,7 @@ function EditJournalEntryForm({
                 fullWidth
                 size='small'
                 placeholder='Reference Number'
-                disabled={isSubmitting || isSuccess}
+                disabled={locked}
                 {...register('referenceNumber')}
               />
             </Stack>
@@ -262,10 +265,10 @@ function EditJournalEntryForm({
             <TextField
               multiline
               {...register('note')}
-              disabled={isSubmitting || isSuccess}
+              disabled={locked}
               placeholder='Max. 500 characters'
               slotProps={{
-                htmlInput: { maxLength: 200 }
+                htmlInput: { maxLength: 500 }
               }}
               sx={{
                 flex: 1,
@@ -279,25 +282,25 @@ function EditJournalEntryForm({
         </Paper>
 
         <Stack spacing={2} alignItems='stretch' justifyContent='flex-start'>
+          <Typography variant='body2'>{journalUnits}</Typography>
+          {entry.type === 'closing' && (
+            <Alert severity='info'>Close this fund’s earnings using revenue, expense and equity accounts only.</Alert>
+          )}
           {/* Add New Row Button */}
           <Stack direction='row' alignItems='center' justifyContent='flex-start'>
-            <Button
-              onClick={handleAddRow}
-              disabled={isSubmitting || isSuccess}
-              startIcon={<i className='bx bx-plus' />}
-            >
+            <Button onClick={handleAddRow} disabled={locked} startIcon={<i className='bx bx-plus' />}>
               Add New Row
             </Button>
           </Stack>
 
           {/* Entry Items Table */}
-          <Paper sx={{ p: 4 }}>
-            <Table>
+          <Paper role='region' aria-label='Journal lines' tabIndex={0} sx={{ p: 4, overflowX: 'auto' }}>
+            <Table sx={{ minWidth: 930 }}>
               <TableHead sx={{ backgroundColor: theme => theme.palette.background.default }}>
                 <TableRow>
                   <TableCell sx={{ width: '20%', fontWeight: 'bold' }}>ACCOUNT</TableCell>
                   <TableCell sx={{ width: '25%', fontWeight: 'bold' }}>DESCRIPTION</TableCell>
-                  <TableCell sx={{ width: '15%', fontWeight: 'bold' }}>TAX</TableCell>
+                  <TableCell sx={{ width: '15%', fontWeight: 'bold' }}>INPUT VAT</TableCell>
                   <TableCell sx={{ width: '15%', fontWeight: 'bold' }} align='right'>
                     DEBIT
                   </TableCell>
@@ -313,14 +316,14 @@ function EditJournalEntryForm({
               <TableBody>
                 {fields.map((field, index) => (
                   <JournalItemRow
-                    mode='edit'
+                    issue={errors[index]}
                     index={index}
                     key={field.id}
                     control={control}
                     register={register}
                     isSuccess={isSuccess}
                     onAppend={handleAddRow}
-                    isSubmitting={isSubmitting}
+                    isSubmitting={locked}
                     availableTaxes={taxes}
                     availableAccounts={accounts}
                     isDeleteDisabled={fields.length <= 2}
@@ -414,11 +417,11 @@ function EditJournalEntryForm({
                   <TableCell colSpan={3} align='right' sx={{ fontWeight: 'bold' }}>
                     <Typography variant='caption'>
                       TOTAL
-                      {!isTotalBalanced && debitSubTotal + creditSubTotal > 0 && (
+                      {balanceDifference > 0 && (
                         <>
                           <br />{' '}
-                          <Typography variant='caption' color='#e53935'>
-                            Out of balance by: {currencyFormatter.format(Number(balanceDifference))}
+                          <Typography variant='caption' color='error.main' role='status'>
+                            Out of balance by: {currencyFormatter.format(balanceDifference)}
                           </Typography>
                         </>
                       )}
@@ -436,42 +439,21 @@ function EditJournalEntryForm({
             </Table>
           </Paper>
 
-          {/* Action Buttons */}
-          <Stack spacing={2} direction='row' alignItems='center' justifyContent='flex-start'>
-            <Button
-              variant='contained'
-              disabled={!isTotalBalanced || !isDirty || isSubmitting || isSuccess}
-              onClick={() => {
-                toast.dismiss()
-                setValue('status', 'posted')
-                handleSubmit(
-                  newJournalEntry => onSubmit(newJournalEntry as EditEntrySubmitValues),
-                  () => toast.error('Please fill all required fields')
-                )()
-              }}
-            >
-              Post Entry
-            </Button>
-
-            <Button
-              color='secondary'
-              variant='outlined'
-              disabled={!isTotalBalanced || !isDirty || isSubmitting || isSuccess}
-              onClick={() => {
-                toast.dismiss()
-                setValue('status', 'draft')
-                handleSubmit(
-                  newJournalEntry => onSubmit(newJournalEntry as EditEntrySubmitValues),
-                  () => toast.error('Please fill all required fields')
-                )()
-              }}
-            >
+          {(validationError || error) && <Alert severity='error'>{validationError || error}</Alert>}
+          {issue && <Alert severity='info'>{issue}</Alert>}
+          <Stack gap={2} direction='row' alignItems='center' flexWrap='wrap'>
+            {rights.post && (
+              <Button variant='contained' disabled={disabled} onClick={() => submit('posted')}>
+                Post Entry
+              </Button>
+            )}
+            <Button color='secondary' variant='outlined' disabled={disabled} onClick={() => submit('draft')}>
               Save as Draft
             </Button>
 
             <Button
               color={isDirty ? 'error' : 'secondary'}
-              disabled={isSubmitting || isSuccess}
+              disabled={locked}
               onClick={() => {
                 if (isDirty) setIsCancelModalOpen(true)
                 else {
@@ -490,7 +472,7 @@ function EditJournalEntryForm({
       <CustomModal
         closeAfterTransition={true}
         open={isCancelModalOpen}
-        onClose={onClose}
+        onClose={() => setIsCancelModalOpen(false)}
         title='Discard Changes'
         description='Are you sure you want to discard your changes?'
         actions={
@@ -501,7 +483,7 @@ function EditJournalEntryForm({
               disabled={isDiscarding}
               onClick={() => setIsCancelModalOpen(false)}
             >
-              Cancel
+              Keep editing
             </Button>
             <Button
               color='error'

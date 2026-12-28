@@ -3,6 +3,7 @@
 namespace Modules\Accounting\Http\Requests\FundSources;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Modules\Accounting\Models\FundSources\FundSource;
 
 class UpdateFundSourceRequest extends FormRequest
 {
@@ -20,9 +21,42 @@ class UpdateFundSourceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string'],
+            'name' => [
+                'required',
+                'string',
+                'max:120',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    $fundSource = $this->route('fundSource');
+
+                    $exists = FundSource::query()
+                        ->where('company_id', $this->companyId())
+                        ->whereRaw('lower(name) = ?', [mb_strtolower((string) $value)])
+                        ->when(
+                            $fundSource instanceof FundSource,
+                            fn ($query) => $query->whereKeyNot($fundSource->getKey())
+                        )
+                        ->exists();
+
+                    if ($exists) {
+                        $fail('A fund source with this name already exists.');
+                    }
+                },
+            ],
             'status' => ['required', 'string', 'in:active,inactive'],
         ];
+    }
+
+    /**
+     * Normalize the name before validation so trailing or repeated
+     * whitespace cannot create near-duplicate fund sources.
+     */
+    protected function prepareForValidation(): void
+    {
+        if (is_string($this->name)) {
+            $this->merge([
+                'name' => preg_replace('/\s+/', ' ', trim($this->name)),
+            ]);
+        }
     }
 
     /**

@@ -5,17 +5,27 @@ A focused accounting application built with Laravel, Next.js, PostgreSQL, and th
 ## Included
 
 - Accounting dashboard with revenue, expenses, net income, assets, liabilities, and equity.
-- Chart of accounts, fund sources, taxes, and transaction numbering.
+- Chart of accounts, company accounting defaults, taxes and transaction numbering.
+- Fund Sources, posted activity by account, Fund Overview, journal drill-downs, CSV and printing.
 - Journal entries, general ledger, trial balance, income statement, balance sheet, and cash flow.
 - Fiscal years and accounting periods.
 - Company-scoped roles and permissions using the existing custom authorization system.
 
-Sales invoicing, customer management, inventory, bills, and unrelated settings are excluded from the free edition. Their backend compatibility code remains where existing accounting records depend on it.
+Sales, Customers, Expenses, Inventory, expanded administration and financial pilots remain outside Free. Backend compatibility code remains where existing records depend on it.
+
+### Working with funds
+
+1. In **Accounting Setup → Fund Sources**, create a fund for each purpose or restriction. Select an active fund when entering a journal. Deactivate a used fund to preserve its history.
+2. Open the activity action beside the fund to review posted debits and credits by account. Use **Financial Reports → Fund Overview** to compare opening position, operations, other changes and closing position. Select an amount to see its accounts and journal lines.
+3. Compare closing position (assets less liabilities) to equity and unclosed earnings. Review unassigned entries and discrepancies before relying on the totals. Direct equity entries can include transfers; verify both entries separately.
+4. Before closing the final period or switching fiscal years, have an accountant post any necessary closing journals so each fund has zero net earnings for that year. No automatic transfer is made.
+
+Amounts use ledger units. Currency is unverified and no conversion is applied. Voiding an eligible posted manual journal changes historical reports that include its date.
 
 ## Requirements
 
 - PHP 8.3+ and Composer 2, with the extensions required by Composer (including BCMath and PostgreSQL PDO).
-- Node.js 20.9+ and pnpm.
+- Node.js 20.9+ and pnpm for the setup below.
 - PostgreSQL and a database created for the application.
 
 ## Local setup
@@ -38,7 +48,7 @@ php artisan migrate --seed
 php artisan serve --host=127.0.0.1 --port=8000
 ```
 
-For an existing database, use `php artisan migrate`; do not rerun the initial seed or reset the database. The development seeder creates `aiur_admin@demo.com` with password `admin1234`. These are local demo credentials, not production credentials.
+For an existing database, follow the [upgrade checks](docs/Development.md#upgrading-a-free-database) before `php artisan migrate`. Never reseed or reset it. `database/seeders/DatabaseSeeder.php` defines a local demo login; keep seeded environments private.
 
 ### Frontend
 
@@ -50,6 +60,10 @@ pnpm dev
 ```
 
 Open [http://127.0.0.1:3001](http://127.0.0.1:3001). The example environment points both browser and server API requests to `http://127.0.0.1:8000`. Keep the hostname consistent across the browser, frontend, and backend.
+
+## Development and checks
+
+The checked versions include Laravel 12.57.0, Laravel Modules 12.0.5, Next.js 16.1.6, React 19.2.3, TypeScript 5.9.3 and Tailwind CSS 4.1.17. See [Development](docs/Development.md) for isolated database checks, frontend tests, lint and build commands. See [Architecture](docs/Architecture.md) for the permission and reporting contracts and [Design](.stitch/DESIGN.md) for the accounting UI.
 
 ## Repository contents
 
@@ -64,6 +78,6 @@ See the [developer guide](docs/PROJECT_DOCUMENTATION.md) for architecture, check
 
 ## License and credits
 
-The repository uses the [MIT License](LICENSE). The retained frontend template declares a commercial license; confirm its redistribution terms before publishing an open-source distribution. Third-party assets retain their respective licenses.
+The repository uses the [GNU Affero General Public License v3.0](LICENSE). See [NOTICE.md](NOTICE.md) for the incorporated MIT-licensed accounting components. The commercial Sneat template, Satoshi fonts, logo and artwork have their own terms. Confirm redistribution rights before publishing a build or its source.
 
 Original contributors: [@talismantimpac](https://github.com/talismanjt) and @marcabanilla.

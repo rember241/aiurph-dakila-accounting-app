@@ -2,7 +2,14 @@
 
 import React, { useEffect, useState } from 'react'
 
-import { DataGrid } from '@mui/x-data-grid'
+import { MenuItem, Pagination, Stack, TextField, Typography } from '@mui/material'
+import {
+  DataGrid,
+  gridPaginationModelSelector,
+  gridPaginationRowCountSelector,
+  useGridApiContext,
+  useGridSelector
+} from '@mui/x-data-grid'
 
 import type { GridColDef, GridRowIdGetter, GridValidRowModel, DataGridProps } from '@mui/x-data-grid'
 
@@ -17,6 +24,7 @@ import type { SxProps } from '@mui/system'
  */
 
 type Props<T extends GridValidRowModel> = {
+  'aria-label'?: string
   rows: T[]
   columns: GridColDef<T>[]
   loading?: boolean
@@ -51,7 +59,44 @@ type Props<T extends GridValidRowModel> = {
   slotProps?: DataGridProps<T>['slotProps']
 }
 
+const sizes = [5, 10, 20, 30, 50]
+
+function ServerPages() {
+  const api = useGridApiContext()
+  const { page, pageSize } = useGridSelector(api, gridPaginationModelSelector)
+  const total = useGridSelector(api, gridPaginationRowCountSelector)
+
+  return (
+    <Stack direction='row' alignItems='center' justifyContent='space-between' flexWrap='wrap' gap={3} py={3} width='100%'>
+      <Stack direction='row' gap={3} alignItems='center' flexWrap='wrap'>
+        <TextField
+          label='Rows per page'
+          size='small'
+          select
+          value={pageSize}
+          sx={{ minWidth: 126 }}
+          onChange={event => api.current.setPaginationModel({ page: 0, pageSize: Number(event.target.value) })}
+        >
+          {sizes.map(size => <MenuItem key={size} value={size}>{size}</MenuItem>)}
+        </TextField>
+        <Typography variant='body2'>
+          {total ? `${page * pageSize + 1}–${Math.min(total, (page + 1) * pageSize)}` : '0'} of {total}
+        </Typography>
+      </Stack>
+      <Pagination
+        aria-label='Register pages'
+        size='small'
+        siblingCount={0}
+        count={Math.max(1, Math.ceil(total / pageSize))}
+        page={page + 1}
+        onChange={(_, number) => api.current.setPage(number - 1)}
+      />
+    </Stack>
+  )
+}
+
 function CustomTable<T extends GridValidRowModel>({
+  'aria-label': label,
   rows,
   columns,
   loading = false,
@@ -100,6 +145,7 @@ function CustomTable<T extends GridValidRowModel>({
 
   return (
     <DataGrid
+      aria-label={label}
       rows={rows}
       columns={columns}
       getRowId={getRowId}
@@ -124,8 +170,8 @@ function CustomTable<T extends GridValidRowModel>({
       }}
       getRowHeight={getRowHeight}
       disableColumnResize={disableColumnResize}
-      pageSizeOptions={[5, 10, 20, 30, 50]}
-      slots={slots}
+      pageSizeOptions={sizes}
+      slots={paginationMode === 'server' && !slots?.footer ? { pagination: ServerPages, ...slots } : slots}
       slotProps={{
         toolbar: {
           // Give every table the same quick-filter behavior unless a page
@@ -139,7 +185,11 @@ function CustomTable<T extends GridValidRowModel>({
         width: '100%',
         border: 0,
         backgroundColor: 'transparent',
-        p: 5,
+        p: { xs: 2, sm: 5 },
+        '& .MuiDataGrid-cell': { display: 'flex', alignItems: 'center' },
+        '& .MuiDataGrid-cell--textLeft': { justifyContent: 'flex-start' },
+        '& .MuiDataGrid-cell--textRight': { justifyContent: 'flex-end', fontVariantNumeric: 'tabular-nums' },
+        '& .MuiDataGrid-cell--textCenter': { justifyContent: 'center' },
         '& .MuiDataGrid-toolbarQuickFilter': {
           marginRight: 'auto',
           order: -1

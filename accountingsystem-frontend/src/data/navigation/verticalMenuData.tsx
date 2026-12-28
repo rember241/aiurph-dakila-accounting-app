@@ -1,8 +1,9 @@
 
-import type { VerticalMenuDataType } from '@/types/menuTypes'
 import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
+import type { HorizontalMenuDataType, VerticalMenuDataType } from '@/types/menuTypes'
 
-const verticalMenuData = (): VerticalMenuDataType[] => [
+// Both navigation modes expose the same Free routes and ability checks.
+const verticalMenuData = () => [
   // Overview
   {
     label: 'Overview',
@@ -27,6 +28,12 @@ const verticalMenuData = (): VerticalMenuDataType[] => [
         label: 'Chart of Accounts',
         href: '/accounting/setup/accounts',
         icon: 'bx-list-ul',
+        requiredAbilities: [APP_ABILITIES.accountingRead]
+      },
+      {
+        label: 'Accounting Defaults',
+        href: '/accounting/setup/defaults',
+        icon: 'bx-list-check',
         requiredAbilities: [APP_ABILITIES.accountingRead]
       },
       {
@@ -87,6 +94,12 @@ const verticalMenuData = (): VerticalMenuDataType[] => [
     icon: 'bx-bar-chart-alt-2',
     children: [
       {
+        label: 'Fund Overview',
+        href: '/accounting/reports/fund-overview',
+        icon: 'bx-pie-chart-alt-2',
+        requiredAbilities: [APP_ABILITIES.accountingRead]
+      },
+      {
         label: 'Trial Balance',
         href: '/accounting/reports/trial-balance',
         icon: 'bx-spreadsheet',
@@ -126,6 +139,6 @@ const verticalMenuData = (): VerticalMenuDataType[] => [
       }
     ]
   }
-]
+] satisfies VerticalMenuDataType[] & HorizontalMenuDataType[]
 
 export default verticalMenuData

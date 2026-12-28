@@ -1,21 +1,22 @@
 import type { GridColDef } from '@mui/x-data-grid'
-import { GridActionsCellItem } from '@mui/x-data-grid'
 
-import { Box, Chip } from '@mui/material'
+import { Chip } from '@mui/material'
 
+import { RegisterButton } from '@components/app/ServerRegister'
 import type { JournalNumberColumn } from '@/features/(protected)/accounting/setup/transaction-series/model/transaction-series.types'
 
 /**
  * Column factory for the transaction-series register.
  */
 function getTransactionSeriesColumns(actions: {
-  onEdit: (row: JournalNumberColumn) => void
-  onDelete: (row: JournalNumberColumn) => void
+  onEdit?: (row: JournalNumberColumn) => void
+  onDelete?: (row: JournalNumberColumn) => void
 }): GridColDef<JournalNumberColumn>[] {
-  return [
+  const columns: GridColDef<JournalNumberColumn>[] = [
     {
       field: 'name',
       headerName: 'TRANSACTION NAME',
+      minWidth: 178,
       type: 'string',
       flex: 2,
       sortable: true,
@@ -24,6 +25,7 @@ function getTransactionSeriesColumns(actions: {
     {
       field: 'prefix',
       headerName: 'PREFIX',
+      minWidth: 100,
       type: 'string',
       flex: 1,
       sortable: false,
@@ -34,11 +36,12 @@ function getTransactionSeriesColumns(actions: {
     },
     {
       field: 'startingNumber',
-      headerName: 'STARTING NUMBER',
+      headerName: 'NEXT NUMBER',
       type: 'number',
       flex: 1,
-      align: 'left',
-      headerAlign: 'left',
+      minWidth: 140,
+      align: 'right',
+      headerAlign: 'right',
       sortable: false,
       filterable: false,
       valueFormatter: (value: number) => {
@@ -51,6 +54,7 @@ function getTransactionSeriesColumns(actions: {
     {
       field: 'preview',
       headerName: 'PREVIEW',
+      minWidth: 128,
       type: 'string',
       flex: 1,
       sortable: false,
@@ -64,12 +68,13 @@ function getTransactionSeriesColumns(actions: {
     {
       field: 'status',
       headerName: 'STATUS',
+      minWidth: 120,
       type: 'string',
       flex: 1,
       align: 'center',
       headerAlign: 'center',
       sortable: false,
-      filterable: true,
+      filterable: false,
       renderCell: params => {
         const row = params.row as JournalNumberColumn
         const status = row.status.toUpperCase()
@@ -83,45 +88,60 @@ function getTransactionSeriesColumns(actions: {
     },
     {
       field: 'resetInterval',
-      headerName: 'RESET INTERVAL',
+      headerName: 'SAVED INTERVAL',
+      minWidth: 158,
+      description: 'For reference only. Automatic resets are inactive.',
       type: 'string',
       flex: 1,
       sortable: false,
-      filterable: true,
+      filterable: false,
       valueFormatter: (value: string) => {
         // Capitalize first letter of the word
         return `${value.charAt(0).toUpperCase()}${value.slice(1)}`
       }
-    },
-    {
+    }
+  ]
+
+  if (actions.onEdit || actions.onDelete) {
+    columns.push({
       field: 'actions',
       headerName: 'ACTIONS',
       type: 'actions',
-      width: 150,
+      width: actions.onEdit && actions.onDelete ? 124 : 96,
       sortable: false,
       filterable: false,
-      renderCell: params => {
-        const row = params.row as JournalNumberColumn
+      getActions: ({ row }) => {
+        const items = []
 
-        return [
-          <Box key={`edit`}>
-            <GridActionsCellItem
-              label='Edit'
-              icon={<i className='bx bx-pencil' />}
-              onClick={() => actions.onEdit(row)}
+        if (actions.onEdit) {
+          items.push(
+            <RegisterButton
+              key='edit'
+              label={`Edit series ${row.name}`}
+              icon='pencil'
+              onClick={() => actions.onEdit?.(row)}
             />
-          </Box>,
-          <Box key={`delete`} sx={{ pr: 0 }}>
-            <GridActionsCellItem
-              label='Delete'
-              icon={<i className='bx bx-trash' />}
-              onClick={() => actions.onDelete(row)}
+          )
+        }
+
+        if (actions.onDelete && !row.isUsed) {
+          items.push(
+            <RegisterButton
+              key='delete'
+              label={`Delete series ${row.name}`}
+              icon='trash'
+              color='error'
+              onClick={() => actions.onDelete?.(row)}
             />
-          </Box>
-        ]
+          )
+        }
+
+        return items
       }
-    }
-  ]
+    })
+  }
+
+  return columns
 }
 
 export default getTransactionSeriesColumns

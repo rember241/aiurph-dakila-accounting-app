@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Modules\Accounting\Models\PeriodManagement\FiscalYear;
+use Modules\Users\Models\Role;
 use Modules\Users\Models\Tenant;
 use Modules\Users\Models\TenantMembership;
 use Tests\TestCase;
@@ -89,7 +90,7 @@ class PeriodManagementAuthorizationContractTest extends TestCase
             'joined_at' => now(),
         ]);
 
-        $readOnlyRole = \Modules\Users\Models\Role::create([
+        $readOnlyRole = Role::create([
             'tenant_id' => $tenant->id,
             'system_generated' => false,
             'key' => 'period-read-only',
@@ -118,6 +119,35 @@ class PeriodManagementAuthorizationContractTest extends TestCase
 
         $response->assertForbidden()
             ->assertJsonPath('message', 'Insufficient company permissions.');
+    }
+
+    public function test_period_creator_cannot_close_the_current_year_by_creating_an_active_year(): void
+    {
+        [$tenant, $headers] = $this->actingAsCompanyUser(['period.read', 'period.write']);
+        $url = '/api/v1/accounting/period-management/fiscal-years';
+        $current = $this->withHeaders($headers)->postJson($url, [
+            'code' => 'FY2080', 'name' => 'Current', 'start_date' => '2080-01-01',
+            'end_date' => '2080-12-31', 'is_current' => true,
+        ])->assertCreated()->json('id');
+        $member = User::factory()->create(['company_id' => $tenant->id]);
+        $membership = TenantMembership::create([
+            'tenant_id' => $tenant->id, 'user_id' => $member->id, 'status' => 'active',
+            'invited_by_user_id' => $tenant->owner_user_id, 'joined_at' => now(),
+        ]);
+        $role = Role::create([
+            'tenant_id' => $tenant->id, 'key' => 'period-creator', 'name' => 'Period Creator',
+            'status' => 'active', 'access_level' => 'write', 'permission_scope' => 'global',
+            'module_permissions' => ['period' => ['read', 'create']],
+        ]);
+        $membership->roles()->attach($role);
+        Sanctum::actingAs($member, [], 'sanctum');
+        $next = ['code' => 'FY2081', 'name' => 'Prepared', 'start_date' => '2081-01-01', 'end_date' => '2081-12-31'];
+        $this->postJson($url, $next + ['is_current' => true])->assertForbidden();
+        $this->assertDatabaseCount('fiscal_years', 1);
+        $this->assertDatabaseHas('fiscal_years', ['id' => $current, 'status' => 'open', 'is_current' => true]);
+        $this->assertDatabaseMissing('accounting_periods', ['status' => 'closed']);
+        $this->assertDatabaseMissing('audit_logs', ['user_id' => $member->id]);
+        $this->postJson($url, $next + ['is_current' => false])->assertCreated()->assertJsonPath('status', 'closed');
     }
 
     public function test_period_management_resolves_the_authenticated_users_company_without_a_header(): void

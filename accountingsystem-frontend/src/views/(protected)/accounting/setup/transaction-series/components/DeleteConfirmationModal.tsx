@@ -19,15 +19,9 @@ function DeleteConfirmationModal({ open, onClose, journalNumber, isDeleting, onC
       <DialogContent>
         <DialogContentText>
           {journalNumber?.isUsed ? (
-            <>
-              <span style={{ fontWeight: 'bold', textDecoration: 'underline' }}>
-                Deleting this journal number will not remove it from existing transactions.
-              </span>{' '}
-              It will only be removed from the active list and can no longer be selected for new transactions. This
-              cannot be undone.
-            </>
+            'This series has been used. Set it to inactive instead of deleting it.'
           ) : (
-            `Are you sure you want to delete "${journalNumber?.name}"`
+            `Permanently delete the unused series "${journalNumber?.name}"?`
           )}
         </DialogContentText>
       </DialogContent>
@@ -35,7 +29,7 @@ function DeleteConfirmationModal({ open, onClose, journalNumber, isDeleting, onC
         <Button color='secondary' key='cancel-delete' disabled={isDeleting} onClick={onCancel}>
           Cancel
         </Button>
-        <Button color='error' variant='contained' key='confirm-delete' onClick={onDelete} disabled={isDeleting}>
+        <Button color='error' variant='contained' key='confirm-delete' onClick={onDelete} disabled={isDeleting || !!journalNumber?.isUsed}>
           Delete
         </Button>
       </DialogActions>

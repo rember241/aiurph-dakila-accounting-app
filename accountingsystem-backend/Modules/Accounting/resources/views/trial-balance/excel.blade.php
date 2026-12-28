@@ -1,8 +1,9 @@
+@use('Modules\Accounting\Exports\ExportAmount')
 {{-- Company Name and Date Text --}}
 <table>
     <tbody>
     <tr >
-        <td colspan="3" style="font-weight: bold;">{{$companyName}}</td>
+        <td data-type="s" colspan="3" style="font-weight: bold;">{{$companyName}}</td>
     </tr>
     <tr>
         <td colspan="3">Trial Balance Report</td>
@@ -11,8 +12,9 @@
         <td colspan="3">{{$dateText}}</td>
     </tr>
     <tr>
-        <td colspan="3" style="font-style: italic">Amounts in Philippine Peso (₱)</td>
+        <td colspan="3" style="font-style: italic">Amounts in ledger units</td>
     </tr>
+    @include('accounting::currency-review-excel', ['columns' => 3])
     </tbody>
 </table>
 
@@ -31,12 +33,12 @@
         </tr>
         @foreach($assetAccounts as $account)
             <tr>
-                <td style="text-indent: 2px">{{$account['name']}}</td>
-                <td data-format='#,##0.00;(#,##0.00)' style="text-align: right;">
-                    {{ $account['debit'] > 0 ? $account['debit'] : '' }}
+                <td data-type="s" style="text-indent: 2px">{{$account['name']}}</td>
+                <td {{ ExportAmount::excelAttributes($account['debit']) }} style="text-align: right;">
+                    {{ $account['debit'] !== '0.00' ? $account['debit'] : '' }}
                 </td>
-                <td data-format='#,##0.00;(#,##0.00)' style="text-align: right;">
-                    {{ $account['credit'] > 0 ? $account['credit'] : '' }}
+                <td {{ ExportAmount::excelAttributes($account['credit']) }} style="text-align: right;">
+                    {{ $account['credit'] !== '0.00' ? $account['credit'] : '' }}
                 </td>
             </tr>
         @endforeach
@@ -46,12 +48,12 @@
         </tr>
         @foreach($liabilityAccounts as $account)
             <tr>
-                <td style="text-indent: 2px">{{$account['name']}}</td>
-                <td data-format='#,##0.00;(#,##0.00)' style="text-align: right;">
-                    {{ $account['debit'] > 0 ? $account['debit'] : '' }}
+                <td data-type="s" style="text-indent: 2px">{{$account['name']}}</td>
+                <td {{ ExportAmount::excelAttributes($account['debit']) }} style="text-align: right;">
+                    {{ $account['debit'] !== '0.00' ? $account['debit'] : '' }}
                 </td>
-                <td data-format='#,##0.00;(#,##0.00)' style="text-align: right;">
-                    {{ $account['credit'] > 0 ? $account['credit'] : '' }}
+                <td {{ ExportAmount::excelAttributes($account['credit']) }} style="text-align: right;">
+                    {{ $account['credit'] !== '0.00' ? $account['credit'] : '' }}
                 </td>
             </tr>
         @endforeach
@@ -61,12 +63,12 @@
         </tr>
         @foreach($equityAccounts as $account)
             <tr>
-                <td style="text-indent: 2px">{{$account['name']}}</td>
-                <td data-format='#,##0.00;(#,##0.00)' style="text-align: right;">
-                    {{ $account['debit'] > 0 ? $account['debit'] : '' }}
+                <td data-type="s" style="text-indent: 2px">{{$account['name']}}</td>
+                <td {{ ExportAmount::excelAttributes($account['debit']) }} style="text-align: right;">
+                    {{ $account['debit'] !== '0.00' ? $account['debit'] : '' }}
                 </td>
-                <td data-format='#,##0.00;(#,##0.00)' style="text-align: right;">
-                    {{ $account['credit'] > 0 ? $account['credit'] : '' }}
+                <td {{ ExportAmount::excelAttributes($account['credit']) }} style="text-align: right;">
+                    {{ $account['credit'] !== '0.00' ? $account['credit'] : '' }}
                 </td>
             </tr>
         @endforeach
@@ -76,12 +78,12 @@
         </tr>
         @foreach($revenueAccounts as $account)
             <tr>
-                <td style="text-indent: 2px">{{$account['name']}}</td>
-                <td data-format='#,##0.00;(#,##0.00)' style="text-align: right;">
-                    {{ $account['debit'] > 0 ? $account['debit'] : '' }}
+                <td data-type="s" style="text-indent: 2px">{{$account['name']}}</td>
+                <td {{ ExportAmount::excelAttributes($account['debit']) }} style="text-align: right;">
+                    {{ $account['debit'] !== '0.00' ? $account['debit'] : '' }}
                 </td>
-                <td data-format='#,##0.00;(#,##0.00)' style="text-align: right;">
-                    {{ $account['credit'] > 0 ? $account['credit'] : '' }}
+                <td {{ ExportAmount::excelAttributes($account['credit']) }} style="text-align: right;">
+                    {{ $account['credit'] !== '0.00' ? $account['credit'] : '' }}
                 </td>
             </tr>
         @endforeach
@@ -91,12 +93,12 @@
         </tr>
         @foreach($expenseAccounts as $account)
             <tr>
-                <td style="text-indent: 2px">{{$account['name']}}</td>
-                <td data-format='#,##0.00;(#,##0.00)' style="text-align: right;">
-                    {{ $account['debit'] > 0 ? $account['debit'] : '' }}
+                <td data-type="s" style="text-indent: 2px">{{$account['name']}}</td>
+                <td {{ ExportAmount::excelAttributes($account['debit']) }} style="text-align: right;">
+                    {{ $account['debit'] !== '0.00' ? $account['debit'] : '' }}
                 </td>
-                <td data-format='#,##0.00;(#,##0.00)' style="text-align: right;">
-                    {{ $account['credit'] > 0 ? $account['credit'] : '' }}
+                <td {{ ExportAmount::excelAttributes($account['credit']) }} style="text-align: right;">
+                    {{ $account['credit'] !== '0.00' ? $account['credit'] : '' }}
                 </td>
             </tr>
         @endforeach
@@ -105,10 +107,10 @@
     <tfoot>
         <tr>
             <td style="font-weight: bold; text-align: left; border-bottom: 2px solid black; border-top: 2px solid black">TOTAL</td>
-            <td data-format='#,##0.00;(#,##0.00)' style="font-weight: bold; text-align: right; border-bottom: 2px solid black; border-top: 2px solid black">
+            <td {{ ExportAmount::excelAttributes($totalDebit) }} style="font-weight: bold; text-align: right; border-bottom: 2px solid black; border-top: 2px solid black">
                 {{ $totalDebit }}
             </td>
-            <td data-format='#,##0.00;(#,##0.00)' style="font-weight: bold; text-align: right; border-bottom: 2px solid black; border-top: 2px solid black">
+            <td {{ ExportAmount::excelAttributes($totalCredit) }} style="font-weight: bold; text-align: right; border-bottom: 2px solid black; border-top: 2px solid black">
                 {{ $totalCredit }}
             </td>
         </tr>

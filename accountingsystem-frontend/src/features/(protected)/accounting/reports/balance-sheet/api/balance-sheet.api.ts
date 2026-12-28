@@ -1,7 +1,11 @@
+import type { ReportContext } from '../../report-request'
+import { setupRequest } from '../../../setup/setup-company'
 import { laravelBrowserClient } from '@/lib/axios/auth/laravel-browser-client'
+import { requireVersion, verifiedFile, versioned } from '../../report-version'
 
 import type {
   DownloadBalanceSheetQuery,
+  GenerateBalanceSheetResponse,
   GenerateBalanceSheetQuery
 } from '@/features/(protected)/accounting/reports/balance-sheet/model/balance-sheet.types'
 
@@ -20,25 +24,35 @@ const acceptHeader = new Map([
  *
  * @param {GenerateBalanceSheetQuery} query Includes the date ranges and account IDs
  */
-export async function fetchBalanceSheet(query: GenerateBalanceSheetQuery) {
+export async function fetchBalanceSheet(query: GenerateBalanceSheetQuery, { companyId, signal }: ReportContext) {
   const queryString = toQueryString(query)
 
-  const response = await laravelBrowserClient.get(`/api/v1/balance-sheet?${queryString}`)
+  const response = await laravelBrowserClient.get<GenerateBalanceSheetResponse>(
+    `/api/v1/balance-sheet?${queryString}`,
+    setupRequest(companyId, signal)
+  )
 
-  return response.data
+  return versioned(response)
 }
 
-export async function downloadBalanceSheet(query: DownloadBalanceSheetQuery): Promise<Blob> {
+export async function downloadBalanceSheet(
+  query: DownloadBalanceSheetQuery,
+  version: string,
+  { companyId, signal }: ReportContext
+): Promise<Blob> {
   const queryString = toQueryString(query)
 
   const response = await laravelBrowserClient.get(`/api/v1/balance-sheet/download?${queryString}`, {
+    signal,
     headers: {
+      ...setupRequest(companyId, signal).headers,
+      'X-Report-Version': requireVersion(version),
       Accept: acceptHeader.get(query.fileType)
     },
     responseType: 'blob'
   })
 
-  return response.data as Blob
+  return verifiedFile(response, version)
 }
 
 /**

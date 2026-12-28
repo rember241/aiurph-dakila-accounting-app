@@ -1,8 +1,7 @@
 import { Box, Collapse, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 
-import type { AccountTransaction } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
 import type { CashFlowTransaction } from '@/features/(protected)/accounting/reports/cash-flow/model/cash-flow.types'
-import { currencyFormatter } from '@/utils/currencyFormatter'
+import { formatReportMoney, ReportDecimal, type ReportTransaction } from '@/features/(protected)/accounting/reports/report-money'
 
 // Shared wrapper used by both variants below to render the expandable panel underneath a report row
 function CollapsibleRow({
@@ -48,7 +47,7 @@ function CollapsibleRow({
 interface AccountJournalEntriesCollapseProps {
   open: boolean
   colSpan: number
-  transactions: AccountTransaction[]
+  transactions: ReportTransaction[]
 }
 
 /**
@@ -76,12 +75,12 @@ export function AccountJournalEntriesCollapse({ open, colSpan, transactions }: A
               <TableCell>{transaction.journalNumber}</TableCell>
               <TableCell>{transaction.description.length ? transaction.description : '-'}</TableCell>
               <TableCell align='right'>
-                {transaction.debit === 0 ? '-' : currencyFormatter.format(transaction.debit)}
+                {new ReportDecimal(transaction.debit).isZero() ? '-' : formatReportMoney(transaction.debit)}
               </TableCell>
               <TableCell align='right'>
-                {transaction.credit === 0 ? '-' : currencyFormatter.format(transaction.credit)}
+                {new ReportDecimal(transaction.credit).isZero() ? '-' : formatReportMoney(transaction.credit)}
               </TableCell>
-              <TableCell align='right'>{currencyFormatter.format(transaction.balance)}</TableCell>
+              <TableCell align='right'>{formatReportMoney(transaction.balance)}</TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -120,7 +119,7 @@ export function CashFlowJournalEntriesCollapse({ open, colSpan, transactions }: 
               <TableCell>{transaction.date}</TableCell>
               <TableCell>{transaction.journalNumber}</TableCell>
               <TableCell>{transaction.description.length ? transaction.description : '-'}</TableCell>
-              <TableCell align='right'>{currencyFormatter.format(transaction.amount)}</TableCell>
+              <TableCell align='right'>{formatReportMoney(transaction.amount)}</TableCell>
             </TableRow>
           ))}
         </TableBody>

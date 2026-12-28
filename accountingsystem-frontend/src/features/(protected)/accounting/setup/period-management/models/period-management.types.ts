@@ -46,6 +46,7 @@ export type FiscalYearsResponse = PaginatedPeriodResponse<FiscalYear>
 export type AccountingPeriodsResponse = PaginatedPeriodResponse<AccountingPeriod>
 
 export type CreateFiscalYearPayload = {
+  reason?: string
   code: string
   name: string
   start_date: string
@@ -74,27 +75,15 @@ export type AccountingPeriodsQuery = {
 }
 
 export type TransitionPeriodStatusPayload = {
+  reason: string
   status: PeriodStatus
 }
 
 export type UpdateFiscalYearPayload = {
+  reason?: string
   code: string
   name: string
   status: FiscalYearStatus
-}
-
-export function toTransitionPeriodStatusPayload(values: TransitionPeriodStatusPayload): TransitionPeriodStatusPayload {
-  return {
-    status: values.status
-  }
-}
-
-export function toUpdateFiscalYearPayload(values: UpdateFiscalYearPayload): UpdateFiscalYearPayload {
-  return {
-    code: values.code,
-    name: values.name,
-    status: values.status
-  }
 }
 
 export type TransitionPeriodStatusResponse = {
@@ -116,6 +105,7 @@ export type PeriodManagementKpiResponse = {
   days_left_in_current_year: number
   closing_progress: {
     closed_periods: number
+    soft_closed_periods?: number
     total_periods: number
     percentage: number
   }

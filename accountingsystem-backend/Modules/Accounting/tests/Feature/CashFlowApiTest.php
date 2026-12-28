@@ -6,6 +6,8 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
+use Modules\Accounting\Database\Seeders\CoaAccountTypeSeeder;
+use Modules\Accounting\Database\Seeders\CoaDetailTypeSeeder;
 use Modules\Accounting\Models\ChartOfAccounts\Account;
 use Modules\Accounting\Models\FundSources\FundSource;
 use Modules\Accounting\Models\JournalEntries\JournalEntry;
@@ -16,6 +18,124 @@ use Tests\TestCase;
 class CashFlowApiTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_installed_flat_chart_reconciles_customer_cash_bank_transfers_and_supplier_payments(): void
+    {
+        [$company, $headers] = $this->actingAsCompanyOwner();
+        $this->seed([CoaAccountTypeSeeder::class, CoaDetailTypeSeeder::class]);
+        $fund = $this->fundSource($company);
+        $account = function (string $code, string $name, string $detail, string $type = 'asset') use ($company): Account {
+            $row = DB::table('detail_types')->where('code', $detail)->firstOrFail();
+
+            return $this->account($company, $code, $name, $type, true, null, $row->id, $row->account_type_id);
+        };
+        $till = $account('1010', 'Front desk', 'undeposited-cash');
+        $bank = $account('1020', 'Treasury', 'bank-accounts');
+        $receivable = $account('1100', 'Trade debtors', 'receivables');
+        $equipment = $account('1300', 'Tools', 'property-plant-and-equipment');
+        $payable = $account('2100', 'Trade creditors', 'payables', 'liability');
+        $equity = $this->account($company, '3000', 'Opening equity', 'equity');
+        $this->entry($company, $fund, '2026-04-30', [
+            [$receivable, 'debit', 200], [$till, 'debit', 20], [$payable, 'credit', 80], [$equity, 'credit', 140],
+        ]);
+        $this->entry($company, $fund, '2026-05-01', [[$till, 'debit', 100.02], [$receivable, 'credit', 100.02]]);
+        $this->entry($company, $fund, '2026-05-02', [[$bank, 'debit', 90], [$till, 'credit', 90]]);
+        $this->entry($company, $fund, '2026-05-03', [[$payable, 'debit', 30], [$bank, 'credit', 30]]);
+        $this->entry($company, $fund, '2026-05-04', [[$equipment, 'debit', 10], [$bank, 'credit', 10]]);
+        $till->update(['status' => 'inactive']);
+
+        $this->withHeaders($headers)->getJson('/api/v1/cash-flow?startDate=2026-05-01&endDate=2026-05-31')
+            ->assertOk()->assertJsonPath('openingBalance', 20)->assertJsonPath('endingBalance', 80.02)
+            ->assertJsonPath('operatingTotal', 70.02)->assertJsonPath('investingTotal', -10)
+            ->assertJsonPath('financingTotal', 0)->assertJsonPath('reconciliationDifference', 0)
+            ->assertJsonCount(3, 'items')->assertJsonPath('warnings', []);
+        $this->getJson('/api/v1/accounting/dashboard?startDate=2026-05-01&date=2026-05-31&summaryOnly=1')
+            ->assertOk()->assertJsonPath('months.4.cashBalance', '20.00')->assertJsonPath('months.5.cashBalance', '80.02')
+            ->assertJsonPath('months.5.receivables', '99.98')->assertJsonPath('months.5.payables', '50.00');
+        $this->getJson('/api/v1/balance-sheet?'.http_build_query([
+            'date' => '2026-05-31', 'accountIds' => [$till->id, $bank->id, $receivable->id, $equipment->id, $payable->id, $equity->id],
+        ]))->assertOk()->assertJsonPath('totalCurrentAssets.0', '180.00')->assertJsonPath('totalNonCurrentAssets.0', '10.00')
+            ->assertJsonPath('totalAssets.0', '190.00')->assertJsonPath('totalLiabilitiesEquities.0', '190.00');
+    }
+
+    public function test_mixed_receipts_and_payments_require_review_even_when_the_net_is_zero(): void
+    {
+        [$company, $headers] = $this->actingAsCompanyOwner();
+        $fund = $this->fundSource($company);
+        $cash = $this->account($company, '1000', 'Petty Cash', 'asset');
+        $capital = $this->account($company, '3000', 'Capital', 'equity');
+        $rent = $this->account($company, '5100', 'Rent', 'expense');
+        foreach ([40, 100] as $outflow) {
+            $this->entry($company, $fund, '2026-05-01', [
+                [$cash, 'debit', 100], [$capital, 'credit', 100],
+                [$rent, 'debit', $outflow], [$cash, 'credit', $outflow],
+            ]);
+        }
+        $this->withHeaders($headers)->getJson('/api/v1/cash-flow?startDate=2026-05-01&endDate=2026-05-31')
+            ->assertOk()->assertJsonPath('endingBalance', 60)->assertJsonPath('reconciliationDifference', 60)
+            ->assertJsonCount(2, 'unmappedTransactions')->assertJsonCount(0, 'items')
+            ->assertJsonPath('operatingTotal', 0)->assertJsonPath('financingTotal', 0)
+            ->assertSee('Cash receipts and payments share one journal');
+    }
+
+    public function test_cash_proceeds_are_not_apportioned_between_equipment_and_a_non_cash_gain(): void
+    {
+        [$company, $headers] = $this->actingAsCompanyOwner();
+        $this->seed([CoaAccountTypeSeeder::class, CoaDetailTypeSeeder::class]);
+        $detail = DB::table('detail_types')->where('code', 'property-plant-and-equipment')->sole();
+        $cash = $this->account($company, '1000', 'Petty Cash', 'asset');
+        $equipment = $this->account($company, '1300', 'Equipment', 'asset', true, null, $detail->id, $detail->account_type_id);
+        $depreciation = $this->account($company, '1301', 'Accumulated depreciation', 'asset');
+        $gain = $this->account($company, '4200', 'Gain', 'revenue');
+        $fund = $this->fundSource($company);
+        $this->entry($company, $fund, '2026-05-01', [
+            [$cash, 'debit', 90000], [$depreciation, 'debit', 30000],
+            [$equipment, 'credit', 100000], [$gain, 'credit', 20000],
+        ]);
+        $this->entry($company, $fund, '2026-05-02', [
+            [$cash, 'debit', 120000], [$equipment, 'credit', 100000], [$gain, 'credit', 20000],
+        ]);
+        $this->withHeaders($headers)->getJson('/api/v1/cash-flow?startDate=2026-05-01&endDate=2026-05-31')
+            ->assertOk()->assertJsonPath('endingBalance', 210000)->assertJsonPath('reconciliationDifference', 210000)
+            ->assertJsonCount(2, 'unmappedTransactions')->assertJsonCount(0, 'items')
+            ->assertJsonPath('unmappedTransactions.0.amount', 90000)
+            ->assertJsonPath('unmappedTransactions.1.amount', 120000)
+            ->assertJsonPath('operatingTotal', 0)->assertJsonPath('investingTotal', 0)
+            ->assertSee('Review the cash allocation');
+    }
+
+    public function test_fully_cash_backed_receipts_in_one_category_keep_their_exact_split(): void
+    {
+        [$company, $headers] = $this->actingAsCompanyOwner();
+        $cash = $this->account($company, '1000', 'Petty Cash', 'asset');
+        $fees = $this->account($company, '4100', 'Fees', 'revenue');
+        $grants = $this->account($company, '4200', 'Grants', 'revenue');
+        $this->entry($company, $this->fundSource($company), '2026-05-01', [
+            [$cash, 'debit', 120.03], [$fees, 'credit', 100.02], [$grants, 'credit', 20.01],
+        ]);
+        $report = $this->withHeaders($headers)->getJson('/api/v1/cash-flow?startDate=2026-05-01&endDate=2026-05-31')
+            ->assertOk()->assertJsonPath('operatingTotal', 120.03)->assertJsonPath('reconciliationDifference', 0)
+            ->assertJsonCount(0, 'unmappedTransactions')->assertJsonCount(2, 'items');
+        $totals = collect($report->json('items'))->pluck('total', 'accountId');
+        $this->assertSame(100.02, $totals[$fees->id]);
+        $this->assertSame(20.01, $totals[$grants->id]);
+    }
+
+    public function test_rounding_many_small_counterparts_cannot_invert_the_last_cash_allocation(): void
+    {
+        [$company, $headers] = $this->actingAsCompanyOwner();
+        $cash = $this->account($company, '1000', 'Petty Cash', 'asset');
+        $other = $this->account($company, '1100', 'Accrued', 'asset');
+        $sales = $this->account($company, '4100', 'Services', 'revenue');
+        $this->entry($company, $this->fundSource($company), '2026-05-01', [
+            [$cash, 'debit', 0.02], [$other, 'debit', 0.02],
+            [$sales, 'credit', 0.01], [$sales, 'credit', 0.01], [$sales, 'credit', 0.01], [$sales, 'credit', 0.01],
+        ]);
+        $this->withHeaders($headers)->getJson('/api/v1/cash-flow?startDate=2026-05-01&endDate=2026-05-31')
+            ->assertOk()->assertJsonPath('operatingTotal', 0.02)->assertJsonPath('reconciliationDifference', 0)
+            ->assertJsonCount(2, 'items.0.transactions')
+            ->assertJsonPath('items.0.transactions.0.amount', 0.01)->assertJsonPath('items.0.transactions.1.amount', 0.01);
+    }
 
     public function test_cash_flow_report_computes_posted_cash_movement_and_previous_period_comparison(): void
     {

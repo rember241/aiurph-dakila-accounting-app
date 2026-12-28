@@ -9,6 +9,7 @@ import {
   DialogTitle,
   IconButton,
   LinearProgress,
+  Pagination,
   Paper,
   Stack,
   Table,
@@ -24,17 +25,31 @@ import {
   useMediaQuery
 } from '@mui/material'
 import type { Theme } from '@mui/material/styles'
+import type { TablePaginationActionsProps } from '@mui/material/TablePaginationActions'
 
 import type { GeneralLedgerAccount } from '@/features/(protected)/accounting/books/general-ledger/model/general-ledger.types'
-import { currencyFormatter } from '@/utils/journal-entries/currencyFormatter'
+import { formatReportMoney, ReportDecimal } from '@/features/(protected)/accounting/reports/report-money'
 
 import LedgerAccountActivity, { type LedgerActivityView } from './LedgerAccountActivity'
+
+function LedgerPages({ count, rowsPerPage, page, onPageChange }: TablePaginationActionsProps) {
+  return (
+    <Pagination
+      aria-label='Ledger account pages'
+      count={Math.ceil(count / rowsPerPage)}
+      page={page + 1}
+      size='small'
+      siblingCount={0}
+      onChange={(_, next) => onPageChange(null, next - 1)}
+    />
+  )
+}
 
 const columns = [
   { key: 'code', label: 'Account code' },
   { key: 'name', label: 'Account name' },
   { key: 'type', label: 'Account type' },
-  { key: 'openingBalance', label: 'Opening balance' },
+  { key: 'openingBalance', label: 'Posted opening balance' },
   { key: 'debit', label: 'Debit' },
   { key: 'credit', label: 'Credit' },
   { key: 'balance', label: 'Ending balance' }
@@ -44,10 +59,12 @@ type LedgerSortField = (typeof columns)[number]['key']
 
 function LedgerAccountRow({
   account,
+  stale,
   periodLabel,
   fullScreenDialog
 }: {
   account: GeneralLedgerAccount
+  stale: boolean
   periodLabel: string
   fullScreenDialog: boolean
 }) {
@@ -76,6 +93,7 @@ function LedgerAccountRow({
               <IconButton
                 size='small'
                 aria-label={`Open activity for ${account.name} in dialog`}
+                disabled={stale}
                 onClick={() => setDialogOpen(true)}
               >
                 <i className='bx-expand-alt' aria-hidden='true' />
@@ -88,10 +106,10 @@ function LedgerAccountRow({
         <TableCell>
           <Chip size='small' variant='tonal' label={account.type} sx={{ textTransform: 'capitalize' }} />
         </TableCell>
-        <TableCell align='right'>{currencyFormatter.format(account.openingBalance)}</TableCell>
-        <TableCell align='right'>{currencyFormatter.format(account.debit)}</TableCell>
-        <TableCell align='right'>{currencyFormatter.format(account.credit)}</TableCell>
-        <TableCell align='right' sx={{ fontWeight: 700 }}>{currencyFormatter.format(account.balance)}</TableCell>
+        <TableCell align='right'>{formatReportMoney(account.openingBalance)}</TableCell>
+        <TableCell align='right'>{formatReportMoney(account.debit)}</TableCell>
+        <TableCell align='right'>{formatReportMoney(account.credit)}</TableCell>
+        <TableCell align='right' sx={{ fontWeight: 700 }}>{formatReportMoney(account.balance)}</TableCell>
       </TableRow>
       <TableRow aria-hidden={!expanded}>
         <TableCell colSpan={columns.length + 1} sx={{ p: 0, borderBottom: expanded ? undefined : 0 }}>
@@ -104,7 +122,7 @@ function LedgerAccountRow({
         </TableCell>
       </TableRow>
       <Dialog
-        open={dialogOpen}
+        open={dialogOpen && !stale}
         onClose={() => setDialogOpen(false)}
         fullScreen={fullScreenDialog}
         fullWidth
@@ -136,10 +154,12 @@ function LedgerAccountRow({
 
 export default function LedgerAccountsTable({
   accounts,
+  stale,
   loading,
   periodLabel
 }: {
   accounts: GeneralLedgerAccount[]
+  stale: boolean
   loading: boolean
   periodLabel: string
 }) {
@@ -157,8 +177,8 @@ export default function LedgerAccountsTable({
       const a = left[sort.field]
       const b = right[sort.field]
 
-      const comparison = typeof a === 'number' && typeof b === 'number'
-        ? a - b
+      const comparison = sort.field !== 'code' && sort.field !== 'name' && sort.field !== 'type'
+        ? new ReportDecimal(a).cmp(b)
         : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' })
 
       return sort.direction === 'asc' ? comparison : -comparison
@@ -201,13 +221,15 @@ export default function LedgerAccountsTable({
           </TableHead>
           <TableBody>
             {sorted.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(account => (
-              <LedgerAccountRow key={account.id} account={account} periodLabel={periodLabel} fullScreenDialog={fullScreenDialog} />
+              <LedgerAccountRow key={`${account.id}-${stale}`} stale={stale} account={account} periodLabel={periodLabel} fullScreenDialog={fullScreenDialog} />
             ))}
           </TableBody>
         </Table>
       </TableContainer>
       <TablePagination
         component='div'
+        ActionsComponent={LedgerPages}
+        sx={{ '& .MuiTablePagination-toolbar': { flexWrap: 'wrap', justifyContent: 'flex-end', gap: 1 } }}
         count={sorted.length}
         rowsPerPage={pageSize}
         rowsPerPageOptions={[10, 25, 50]}

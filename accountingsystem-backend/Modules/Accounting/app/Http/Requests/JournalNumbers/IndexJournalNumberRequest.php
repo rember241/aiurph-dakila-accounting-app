@@ -12,19 +12,19 @@ class IndexJournalNumberRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'search' =>         ['nullable'],
-            'is_paginated' =>   ['nullable', 'boolean'],
-            'sort' =>           ['nullable', 'in:name'],
-            'order' =>          ['nullable', 'in:asc,desc'],
-            'page' =>           ['nullable', 'integer', 'min:1'],
-            'status' =>         ['nullable', 'in:active,inactive'],
+            'search' => ['nullable', 'string', 'max:255'],
+            'is_paginated' => ['nullable', 'boolean'],
+            'sort' => ['nullable', 'in:name'],
+            'order' => ['nullable', 'in:asc,desc'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'status' => ['nullable', 'in:active,inactive'],
             'reset_interval' => ['nullable', 'in:daily,weekly,monthly,yearly'],
             'per_page' => [
                 'nullable',
                 'integer',
                 'min:5',
                 'max:50',
-                'in:5,10,20,30,50'
+                'in:5,10,20,30,50',
             ],
         ];
     }
@@ -34,7 +34,7 @@ class IndexJournalNumberRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return true; // TODO: Change when authentication is in place
+        return filled($this->attributes->get('company_id'));
     }
 
     /**
@@ -45,7 +45,7 @@ class IndexJournalNumberRequest extends FormRequest
     {
         if ($this->has('is_paginated')) {
             $this->merge([
-                'is_paginated' => filter_var($this->is_paginated, FILTER_VALIDATE_BOOLEAN)
+                'is_paginated' => filter_var($this->is_paginated, FILTER_VALIDATE_BOOLEAN),
             ]);
         }
     }

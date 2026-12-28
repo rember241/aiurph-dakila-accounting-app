@@ -19,6 +19,7 @@ use Modules\Inventory\Models\InventoryMovement;
 use Modules\Sales\Models\SalesInvoice;
 use Modules\Sales\Models\SalesInvoicePayment;
 use Modules\Users\Models\Company;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 final class FullAccountingCycleAccuracyAuditTest extends TestCase
@@ -163,6 +164,77 @@ final class FullAccountingCycleAccuracyAuditTest extends TestCase
         }
 
         $this->assertTrue(true);
+    }
+
+    public static function rollovers(): array
+    {
+        return [
+            'calendar' => ['2025-12-31', '2026-01-01', '2026-01-31', '2026-12-31'],
+            'July fiscal year' => ['2026-06-30', '2026-07-01', '2026-07-31', '2027-06-30'],
+        ];
+    }
+
+    #[DataProvider('rollovers')]
+    public function test_read_only_rollover_comparison_before_and_after_posted_close(
+        string $priorEnd, string $start, string $cutoff, string $yearEnd
+    ): void {
+        [$company, $headers] = $this->authenticateOwnerCompany();
+        $types = $this->createAccountTypes();
+        $a = $this->createChartOfAccounts($company, $types);
+        $fund = $this->createFundSource($company);
+        FiscalYear::query()->create([
+            'company_id' => $company->id, 'code' => 'FY26', 'name' => 'Report year',
+            'start_date' => $start, 'end_date' => $yearEnd, 'status' => 'open', 'is_current' => true,
+        ]);
+        $this->entry($company, $fund, $priorEnd, 'SALE', [[$a['cash'], 'debit', 1000], [$a['sales'], 'credit', 1000]]);
+        $this->entry($company, $fund, $priorEnd, 'RENT', [[$a['rent'], 'debit', 300], [$a['cash'], 'credit', 300]]);
+        $other = Company::query()->create([
+            'name' => 'Other', 'slug' => 'other-report', 'timezone' => 'UTC',
+            'owner_user_id' => User::factory()->create()->id, 'status' => 'active',
+        ]);
+        $foreign = $this->createChartOfAccounts($other, $types);
+        $this->entry($other, $this->createFundSource($other), $priorEnd, 'SALE', [
+            [$foreign['cash'], 'debit', 99], [$foreign['sales'], 'credit', 99],
+        ]);
+        $this->entry($company, $fund, $yearEnd, 'SALE', [[$a['cash'], 'debit', 50], [$a['sales'], 'credit', 50]]);
+        $this->withHeaders($headers);
+        $sheet = '/api/v1/balance-sheet?'.http_build_query([
+            'date' => $cutoff, 'compareWith' => 'specific', 'compareDate' => $priorEnd,
+            'accountIds' => collect($a)->where('is_posting', true)
+                ->whereIn('type', ['asset', 'liability', 'equity'])->pluck('id')->all(),
+        ]);
+
+        foreach ([false, true] as $closed) {
+            if ($closed) {
+                $this->entry($company, $fund, $priorEnd, 'CLOSE', [
+                    [$a['sales'], 'debit', 1000], [$a['rent'], 'credit', 300], [$a['equity'], 'credit', 700],
+                ]);
+            }
+            Account::query()->whereIn('id', [$a['cash']->id, $a['sales']->id, $a['rent']->id])
+                ->update(['status' => 'inactive']);
+            $this->getJson($sheet)->assertOk()
+                ->assertJsonPath('isPartial', false)
+                ->assertJsonPath('totalAssets.0', '700.00')
+                ->assertJsonPath('totalLiabilitiesEquities.0', $closed ? '700.00' : '0.00')
+                ->assertJsonPath('earningsComparison.0.fiscalYearStart', $start)
+                ->assertJsonPath('earningsComparison.0.currentEarnings', '0.00')
+                ->assertJsonPath('earningsComparison.0.unclosedPriorEarnings', $closed ? '0.00' : '700.00')
+                ->assertJsonPath('earningsComparison.0.reportedEquity', $closed ? '700.00' : '0.00')
+                ->assertJsonPath('earningsComparison.0.equityIncludingUnclosedPrior', '700.00')
+                ->assertJsonPath('earningsComparison.1.fiscalYearStart', null)
+                ->assertJsonPath('earningsComparison.1.unclosedPriorEarnings', null)
+                ->assertJsonPath('earningsComparison.1.currentEarnings', $closed ? '0.00' : '700.00');
+            $this->getJson('/api/v1/income-statement?'.http_build_query([
+                'startDate' => $priorEnd, 'endDate' => $priorEnd, 'accountIds' => [$a['sales']->id, $a['rent']->id],
+            ]))->assertOk()->assertJsonPath('isPartial', true)->assertJsonPath('netTotal.0', $closed ? '0.00' : '700.00');
+            $this->getJson("/api/v1/cash-flow?startDate=$start&endDate=$cutoff&compareEnabled=true&comparisonMode=previous_period")
+                ->assertOk()->assertJsonPath('openingBalance', 700)->assertJsonPath('netChange', 0)
+                ->assertJsonPath('endingBalance', 700)->assertJsonPath('comparison.netChange', 700);
+            $trial = collect($this->getJson("/api/v1/trial-balance?date=$cutoff")->assertOk()->json());
+            $this->assertSame(700, $trial->firstWhere('id', $a['cash']->id)['debit']);
+            $this->assertSame($trial->sum('debit'), $trial->sum('credit'));
+            $this->assertDatabaseCount('journal_entries', $closed ? 5 : 4);
+        }
     }
 
     /**

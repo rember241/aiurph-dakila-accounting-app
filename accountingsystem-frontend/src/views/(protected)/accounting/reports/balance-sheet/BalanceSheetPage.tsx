@@ -1,15 +1,13 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-
-import { useRouter } from 'next/navigation'
+import { useMemo, useState } from 'react'
 
 import type { Dayjs } from 'dayjs'
 import dayjs from 'dayjs'
 
 import {
+  Alert,
   Button,
-  Checkbox,
   Divider,
   IconButton,
   MenuItem,
@@ -20,192 +18,88 @@ import {
   Typography
 } from '@mui/material'
 
-import { toast, ToastContainer } from 'react-toastify'
-
 import { DatePicker, LocalizationProvider } from '@mui/x-date-pickers'
 
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs'
 
 import CustomPageHeader from '@components/app/CustomPageHeader'
+import { balanceCheck } from '@/features/(protected)/accounting/reports/balance-sheet/model/balance-check'
 import type { BalanceSheetAccount } from '@/features/(protected)/accounting/reports/balance-sheet/model/balance-sheet.types'
 
-import { useAccountsTreeQuery } from '@/features/(protected)/accounting/setup/chart-of-accounts/api/accounts.queries'
-import { groupAccounts } from '@/utils/journal-entries/groupAccounts'
-import {
-  useBalanceSheetQuery,
-  useDownloadBalanceSheet
-} from '@/features/(protected)/accounting/reports/balance-sheet/api/balance-sheet.queries'
-import CustomDrawer from '@components/app/CustomDrawer'
+import { reportAccounts } from '@/features/(protected)/accounting/reports/report-accounts'
+import { formatReportMoney } from '@/features/(protected)/accounting/reports/report-money'
+import { useBalanceSheetQuery } from '@/features/(protected)/accounting/reports/balance-sheet/api/balance-sheet.queries'
+import CustomDrawer from '@components/app/Accounting/CustomDrawer'
+import DrawerActions from '@components/app/DrawerActions'
+import { validPriorPeriod } from '@components/app/Accounting/reportDates'
 import MultipleAccountSelect from '@components/app/Accounting/MultipleAccountSelect'
 import BalanceSheetReportBody from '@views/(protected)/accounting/reports/balance-sheet/components/BalanceSheetReportBody'
 import AccountTransactionsModal from '@components/app/Accounting/AccountTransactionsModal'
-import PromptUserCard from '@components/app/Accounting/PromptUserCard'
-import { useMeQuery } from '@/features/auth/api/auth.queries'
-import SpinnerCard from '@components/app/Accounting/SpinnerCard'
-import FilterPromptCard from '@components/app/Accounting/FilterPromptCard'
-import ReportHeader from '@components/app/Accounting/ReportHeader'
+import { AppliedHeader, CurrencyReview, NoReportAccounts, ReportNotice, ReportScope, type ReportProps } from '../ReportScope'
+import EarningsReview from './components/EarningsReview'
 import PrintableReportFrame from '@components/app/Accounting/PrintableReportFrame'
 import ReportSummaryCards from '@components/app/Accounting/ReportSummaryCards'
-import { useCompanySettingsQuery } from '@/features/(protected)/settings/api/settings.queries'
-import { currencyFormatter } from '@/utils/currencyFormatter'
 
-function BalanceSheetPage() {
-  // Used to redirect to the COA page
-  const router = useRouter()
-
+function BalanceSheet({ companyId, companyName, companySettings, accountsData }: ReportProps) {
   // Filter drawer states
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [date, setDate] = useState<Dayjs>(dayjs())
-  const [selectedAccounts, setSelectedAccounts] = useState<string[]>([])
+  const [accountSelection, setSelectedAccounts] = useState<string[] | null>(null)
   const [compareWithOption, setCompareWithOption] = useState<'period' | 'fiscalYear' | 'specific' | ''>('')
   const [numberOfPeriods, setNumberOfPeriods] = useState<number>(1)
   const [compareDate, setCompareDate] = useState<Dayjs>(dayjs().subtract(1, 'days'))
 
-  /*
-   * Separate copy of the filter options to avoid updating the report display when changing filters.
-   * Some of these are also used as parameters for the download feature of the Balance Sheet report
-   */
-  const [headerDate, setHeaderDate] = useState<Dayjs>(dayjs())
-  const [headerAccounts, setHeaderAccounts] = useState<string[]>([])
-  const [dateText, setDateText] = useState<string>('')
-  const [compareWithCopy, setCompareWithCopy] = useState<'period' | 'fiscalYear' | 'specific' | ''>('')
-  const [numberOfPeriodsCopy, setNumberOfPeriodsCopy] = useState<number>(1)
-  const [compareDateCopy, setCompareDateCopy] = useState<Dayjs>(dayjs())
-
   // Account transaction modal state and content
-  const [isModalOpen, setIsModalOpen] = useState<boolean>(false)
   const [accountToView, setAccountToView] = useState<BalanceSheetAccount | null>(null)
 
-  // TanStack Query to fetch user data
-  const { data: userData } = useMeQuery()
-  const { data: companySettings } = useCompanySettingsQuery()
-
-  // TanStack Query hook to fetch accounts
-  const { data: accountsData } = useAccountsTreeQuery()
-
-  // TanStack Query hook to download the balance sheet
-  const { mutateAsync: downloadReport } = useDownloadBalanceSheet()
-
-  // TanStack Query hook to fetch Balance sheet data
-  const {
-    data: reportData,
-    refetch: fetchReportData,
-    isFetching: isReportFetching
-  } = useBalanceSheetQuery({
-    date: date.format('YYYY-MM-DD'),
-    accountIds: selectedAccounts,
-    compareWith: compareWithOption,
-    numberOfPeriods,
-    compareDate: compareDate.format('YYYY-MM-DD')
-  })
-
-  // Group posting accounts by their core types and extract only income and expense accounts for the dropdown component
   const accountOptions = useMemo(() => {
-    if (!accountsData?.data.length) return []
-
-    const groupedAccounts = groupAccounts(accountsData.data)
+    const groupedAccounts = reportAccounts(accountsData.data)
 
     return groupedAccounts.filter(
       account => account.type === 'asset' || account.type === 'liability' || account.type === 'equity'
     )
   }, [accountsData])
 
-  // Pre-select all accounts when the options have loaded
-  useEffect(() => {
-    setSelectedAccounts(accountOptions.map(account => account.id))
-  }, [accountOptions])
+  const selectedAccounts = accountSelection ?? accountOptions.map(account => account.id)
+  const datesValid = date.isValid() && (compareWithOption !== 'specific' || validPriorPeriod(date, compareDate))
 
-  // Handle report generation. Runs silently (no toast) for the automatic first-load preview
-  const handleReportGeneration = async (options?: { silent?: boolean }) => {
-    if (options?.silent) {
-      await fetchReportData()
-    } else {
-      toast.dismiss()
+  const report = useBalanceSheetQuery(
+    companyId,
+    {
+      date: date.format('YYYY-MM-DD'),
+      accountIds: selectedAccounts,
+      compareWith: compareWithOption,
+      numberOfPeriods,
+      compareDate: compareDate.format('YYYY-MM-DD')
+    },
+    accountOptions.length > 0
+  )
 
-      await toast.promise(fetchReportData, {
-        pending: 'Generating report...',
-        success: 'Report generated successfully!',
-        error: {
-          render: ({ data }: { data: any }) => {
-            const backendMessage = data?.response?.data?.message
+  const { data: reportData, busy: isReportFetching } = report
 
-            return backendMessage ?? `Error generating report`
-          }
-        }
-      })
-    }
+  const check = reportData && balanceCheck(reportData)
+  const partial = reportData?.isPartial ?? false
+  const title = partial ? 'Balance Sheet — Partial statement' : 'Balance Sheet'
 
-    // Update the copies of the filter options and change the date text for the ReportHeader
-    setHeaderDate(date)
-    setHeaderAccounts(selectedAccounts)
-    setCompareWithCopy(compareWithOption)
-    setNumberOfPeriodsCopy(numberOfPeriods)
-    setCompareDateCopy(compareDate)
-    const tempDateText = date.format('MMMM DD, YYYY')
-
-    date.isSame(dayjs(), 'day') ? setDateText(`As of Today (${tempDateText})`) : setDateText(`As of ${tempDateText}`)
-  }
-
-  // Automatically generate a preview report on first load once accounts are pre-selected
-  const hasAutoGeneratedRef = useRef(false)
-
-  useEffect(() => {
-    if (!hasAutoGeneratedRef.current && accountOptions.length > 0 && selectedAccounts.length > 0) {
-      hasAutoGeneratedRef.current = true
-      handleReportGeneration({ silent: true })
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountOptions, selectedAccounts])
-
-  // Handle report download
-  const handleReportDownload = async (fileType: 'pdf' | 'csv' | 'xlsx') => {
-    toast.dismiss()
-
-    await toast.promise(
-      downloadReport({
-        date: headerDate.format('YYYY-MM-DD'),
-        accountIds: headerAccounts,
-        compareWith: compareWithCopy,
-        numberOfPeriods: numberOfPeriodsCopy,
-        compareDate: compareDateCopy.format('YYYY-MM-DD'),
-        fileType: fileType
-      }),
-      {
-        pending: 'Downloading report...',
-        error: {
-          render: ({ data }: { data: any }) => {
-            const backendMessage = data?.response?.data?.message
-
-            return backendMessage ?? `Error downloading report`
-          }
-        }
-      }
-    )
-  }
-
-  const handlePrint = () => {
-    window.print()
-  }
+  const headerDate = dayjs(report.applied?.date)
+  const dateText = `As of ${headerDate.format('MMMM DD, YYYY')}`
 
   return (
     <>
-      {/* Toast Notification */}
-      <ToastContainer stacked autoClose={2500} position='top-center' />
-
       {/* Balance Sheet Header */}
       <CustomPageHeader
         title='Balance Sheet'
         description='A snapshot of assets, liabilities, and equity at a specific point in time'
       >
         {/* Hide buttons if there are no accounts made */}
-        {(accountsData || accountOptions.length !== 0) && (
+        {accountOptions.length !== 0 && (
           <Stack gap={2} direction='row' alignItems='center' justifyContent='flex-end'>
             {/* Filter Button */}
             <Button
               color='secondary'
               startIcon={<i className='bx-slider' />}
               onClick={() => setIsDrawerOpen(true)}
-              disabled={!accountOptions.length || isReportFetching}
+              disabled={!accountOptions.length || isReportFetching || report.exporting}
             >
               Filters
             </Button>
@@ -221,8 +115,14 @@ function BalanceSheetPage() {
                 <Button
                   color='primary'
                   variant='contained'
-                  onClick={() => handleReportGeneration()}
-                  disabled={selectedAccounts.length == 0 || !accountOptions.length || isReportFetching}
+                  onClick={report.generate}
+                  disabled={
+                    !datesValid ||
+                    !selectedAccounts.length ||
+                    !accountOptions.length ||
+                    isReportFetching ||
+                    report.exporting
+                  }
                 >
                   Generate
                 </Button>
@@ -234,49 +134,36 @@ function BalanceSheetPage() {
 
       {/* Filter Drawer */}
       <CustomDrawer
+        allowDismiss
         width={560}
         title='Filter Options'
         subtitle='Configure selected date and accounts'
         open={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
       >
-        <Stack height='100%' width='100%' sx={{ p: 5 }} alignItems='flex-start' justifyContent='space-between'>
+        <Stack gap={4} sx={{ p: 5, minHeight: '100%' }} justifyContent='space-between'>
           <Stack gap={5} width='100%' alignItems='flex-start' justifyContent='flex-start'>
             {/* Date Picker */}
             <Stack gap={1} width='100%' alignItems='flex-start'>
               <Typography variant='h6'>Date</Typography>
               <LocalizationProvider dateAdapter={AdapterDayjs}>
                 <DatePicker
+                  label='As of date'
                   sx={{ width: '100%' }}
                   value={date}
-                  onChange={(value: Dayjs | null) => setDate(value ?? dayjs())}
+                  onChange={(value: Dayjs | null) => setDate(value ?? dayjs(null))}
                   disabled={!accountOptions.length || isReportFetching}
                 />
               </LocalizationProvider>
             </Stack>
 
             {/* Account Selection */}
-            <Stack sx={{ width: '100%' }} gap={1} alignItems='flex-start'>
-              <Typography variant='h6'>Accounts</Typography>
-              <Stack sx={{ width: '100%' }} gap={2} direction='row' alignItems='center'>
-                <MultipleAccountSelect
-                  withLabel={false}
-                  disabled={!accountOptions.length || isReportFetching}
-                  accounts={accountOptions}
-                  selectedAccounts={selectedAccounts}
-                  setSelectedAccounts={setSelectedAccounts}
-                />
-
-                <Checkbox
-                  checked={selectedAccounts.length === accountOptions.length}
-                  onClick={() =>
-                    selectedAccounts.length === accountOptions.length
-                      ? setSelectedAccounts([])
-                      : setSelectedAccounts(accountOptions.map(account => account.id))
-                  }
-                />
-              </Stack>
-            </Stack>
+            <MultipleAccountSelect
+              disabled={!accountOptions.length || isReportFetching}
+              accounts={accountOptions}
+              selectedAccounts={selectedAccounts}
+              setSelectedAccounts={setSelectedAccounts}
+            />
 
             <Divider flexItem sx={{ width: '98%' }} />
 
@@ -284,6 +171,7 @@ function BalanceSheetPage() {
             <Stack width='98%' gap={1}>
               <Typography variant='h6'>Compare With</Typography>
               <Select
+                inputProps={{ 'aria-label': 'Compare with' }}
                 fullWidth
                 displayEmpty
                 value={compareWithOption}
@@ -319,11 +207,13 @@ function BalanceSheetPage() {
                   }}
                   slotProps={{
                     htmlInput: {
+                      'aria-label': compareWithOption === 'period' ? 'Number of periods' : 'Number of years',
                       style: { textAlign: 'center' }
                     },
                     input: {
                       startAdornment: (
                         <IconButton
+                          aria-label='Decrease comparison count'
                           onClick={() => {
                             if (numberOfPeriods != 1) setNumberOfPeriods(numberOfPeriods - 1)
                           }}
@@ -333,6 +223,7 @@ function BalanceSheetPage() {
                       ),
                       endAdornment: (
                         <IconButton
+                          aria-label='Increase comparison count'
                           onClick={() => {
                             if (numberOfPeriods != 36) setNumberOfPeriods(numberOfPeriods + 1)
                           }}
@@ -355,9 +246,11 @@ function BalanceSheetPage() {
                 <Typography variant='h6'>Date to Compare With</Typography>
                 <LocalizationProvider dateAdapter={AdapterDayjs}>
                   <DatePicker
+                    label='Comparison date'
+                    maxDate={date.isValid() ? date.subtract(1, 'day') : undefined}
                     sx={{ width: '100%' }}
                     value={compareDate}
-                    onChange={(value: Dayjs | null) => setCompareDate(value ?? dayjs())}
+                    onChange={(value: Dayjs | null) => setCompareDate(value ?? dayjs(null))}
                     disabled={!accountOptions.length || isReportFetching}
                   />
                 </LocalizationProvider>
@@ -366,85 +259,71 @@ function BalanceSheetPage() {
           </Stack>
 
           {/* Filter Buttons */}
-          <Stack direction='row' gap={2} justifyContent='flex-start' alignItems='center'>
+          {!datesValid && (
+            <Typography role='alert' color='error'>
+              {date.isValid() ? 'Choose a comparison date before the report date.' : 'Enter a valid report date.'}
+            </Typography>
+          )}
+          <DrawerActions>
+            <Button color='secondary' onClick={() => setIsDrawerOpen(false)}>
+              Close
+            </Button>
             <Button
               color='primary'
               variant='contained'
+              disabled={!datesValid || !selectedAccounts.length || !accountOptions.length || isReportFetching}
               onClick={() => {
                 setIsDrawerOpen(false)
-                handleReportGeneration()
+                report.generate()
               }}
             >
               Generate
             </Button>
-
-            <Button variant='outlined' color='secondary' onClick={() => setIsDrawerOpen(false)}>
-              Close
-            </Button>
-          </Stack>
+          </DrawerActions>
         </Stack>
       </CustomDrawer>
 
-      {!accountsData ? (
-        <>
-          {/* Show spinner if accounts are still being fetched */}
-          <SpinnerCard />
-        </>
-      ) : accountOptions.length === 0 ? (
-        <>
-          {/* Prompt user to make an account if no accounts can be selected */}
-          <PromptUserCard
-            icon='bx-book'
-            mainText='No accounts yet'
-            subText='To get your Balance Sheet ready, simply set up at least one account for each category: Assets, Liabilities, and Equity.'
-            buttonText='Create Account'
-            buttonAction={() => router.push('/accounting/setup/accounts')}
-          />
-        </>
-      ) : !reportData ? (
-        <FilterPromptCard
-          mainText='Configure report filters or generate the report with pre-selected filters'
-          subText='(By default, all accounts have been selected, and the date has been set to today)'
-        />
+      {accountOptions.length === 0 ? (
+        <NoReportAccounts description='Set up posting accounts for assets, liabilities and equity to generate a balance sheet.' />
+      ) : !reportData || !check ? (
+        <ReportNotice report={report} />
       ) : (
         <Stack gap={5} direction='column' alignItems='stretch' justifyContent='flex-start'>
-          <ReportHeader
-            companyName={userData?.user?.company?.name ?? ''}
-            reportType={'Balance Sheet'}
+          <ReportNotice report={report} />
+          <AppliedHeader
+            ready={report.ready}
+            companyName={companyName}
+            reportType={title}
             dateText={dateText}
-            isLoading={isReportFetching}
-            handleDownload={handleReportDownload}
-            handlePrint={handlePrint}
-            status={{
-              label:
-                Math.abs((reportData?.totalAssets[0] ?? 0) - (reportData?.totalLiabilitiesEquities[0] ?? 0)) < 0.01
-                  ? 'Balanced'
-                  : 'Out of balance',
-              color:
-                Math.abs((reportData?.totalAssets[0] ?? 0) - (reportData?.totalLiabilitiesEquities[0] ?? 0)) < 0.01
-                  ? 'success'
-                  : 'error'
-            }}
+            isLoading={false}
+            handleDownload={format => report.download?.(format, partial)}
+            exporting={report.exporting}
+            handlePrint={report.print}
+            status={
+              partial
+                ? { label: `${report.applied?.accountIds.length} accounts selected`, color: 'warning' }
+                : { label: check.label, color: check.message ? 'error' : 'success' }
+            }
           />
 
           <ReportSummaryCards
-            loading={isReportFetching}
+            loading={false}
             items={[
               {
                 label: 'Total Assets',
-                value: currencyFormatter.format(reportData?.totalAssets[0] ?? 0),
+                value: formatReportMoney(reportData.totalAssets[0]),
                 icon: 'bx-buildings',
                 tone: 'primary'
               },
               {
                 label: 'Total Liabilities',
-                value: currencyFormatter.format(reportData?.totalLiabilities[0] ?? 0),
+                value: formatReportMoney(reportData.totalLiabilities[0]),
                 icon: 'bx-credit-card',
                 tone: 'warning'
               },
               {
                 label: 'Total Equity',
-                value: currencyFormatter.format(reportData?.totalEquities[0] ?? 0),
+                value: formatReportMoney(reportData.totalEquities[0]),
                 icon: 'bx-pie-chart-alt-2',
                 tone: 'info'
               }
@@ -453,17 +332,31 @@ function BalanceSheetPage() {
 
           <PrintableReportFrame
             company={companySettings}
-            fallbackCompanyName={userData?.user?.company?.name ?? ''}
-            documentTitle='Balance Sheet'
+            fallbackCompanyName={companyName}
+            documentTitle={title}
             subtitle={dateText}
           >
+            <CurrencyReview message={report.currencyReview} />
+            <EarningsReview periods={reportData.earningsComparison} partial={partial} />
+            {check.message ? (
+              <Alert severity={partial ? 'warning' : 'error'} sx={{ mb: 2, overflowWrap: 'anywhere' }}>
+                {partial && 'Selected accounts only. '}
+                {check.label}. {check.message}
+              </Alert>
+            ) : (
+              <Typography sx={{ display: 'none', displayPrint: 'block' }}>
+                {partial ? 'Selected account totals only' : check.label}
+              </Typography>
+            )}
+            {reportData.accounts.some(account => account.accountType === 'nonCurrentAsset') && (
+              <Alert severity='info' sx={{ mb: 2 }}>
+                Review non-current assets. This group can include accounts without a recognized classification.
+              </Alert>
+            )}
             <BalanceSheetReportBody
               data={reportData}
-              isLoading={isReportFetching}
-              handleViewingTransaction={(account: BalanceSheetAccount) => {
-                setAccountToView(account)
-                setIsModalOpen(true)
-              }}
+              isLoading={false}
+              handleViewingTransaction={setAccountToView}
             />
           </PrintableReportFrame>
         </Stack>
@@ -471,8 +364,8 @@ function BalanceSheetPage() {
 
       {/* Account Transaction Modal */}
       <AccountTransactionsModal
-        open={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        open={report.ready && !!accountToView && !!reportData?.accounts.includes(accountToView)}
+        onClose={() => setAccountToView(null)}
         account={accountToView}
         date={headerDate}
       />
@@ -480,4 +373,6 @@ function BalanceSheetPage() {
   )
 }
 
-export default BalanceSheetPage
+export default function BalanceSheetPage() {
+  return <ReportScope page={BalanceSheet} />
+}

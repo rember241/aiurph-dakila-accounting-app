@@ -23,17 +23,20 @@ final class CompanySettingsQueryService
             return null;
         }
 
+        $account = static fn ($query) => $query->where('company_id', $company->getKey())
+            ->select(['id', 'company_id', 'code', 'name', 'type', 'status', 'is_posting']);
+
         return Company::query()
             ->with([
                 'owner:id,name,email',
-                'defaultAccountsReceivableAccount:id,company_id,code,name,type,status,is_posting',
-                'defaultSalesIncomeAccount:id,company_id,code,name,type,status,is_posting',
-                'defaultInventoryAssetAccount:id,company_id,code,name,type,status,is_posting',
-                'defaultCogsAccount:id,company_id,code,name,type,status,is_posting',
-                'defaultSalesTaxPayableAccount:id,company_id,code,name,type,status,is_posting',
-                'defaultCheckReceiptAccount:id,company_id,code,name,type,status,is_posting',
-                'defaultBankReceiptAccount:id,company_id,code,name,type,status,is_posting',
-                'defaultOnlineReceiptAccount:id,company_id,code,name,type,status,is_posting',
+                'defaultAccountsReceivableAccount' => $account,
+                'defaultSalesIncomeAccount' => $account,
+                'defaultInventoryAssetAccount' => $account,
+                'defaultCogsAccount' => $account,
+                'defaultSalesTaxPayableAccount' => $account,
+                'defaultCheckReceiptAccount' => $account,
+                'defaultBankReceiptAccount' => $account,
+                'defaultOnlineReceiptAccount' => $account,
             ])
             ->find($company->getKey());
     }

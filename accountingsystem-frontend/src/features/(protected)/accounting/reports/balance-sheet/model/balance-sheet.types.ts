@@ -1,4 +1,6 @@
-import type { AccountTransaction } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
+import { z } from 'zod'
+
+import type { ReportTransaction } from '@/features/(protected)/accounting/reports/report-money'
 
 // Type for the query parameters to generate the balance sheet report
 export type GenerateBalanceSheetQuery = {
@@ -21,20 +23,39 @@ export type BalanceSheetAccount = {
   accountType: string // Defines whether an account is a current or non-current asset/liability or just an equity
   isContra: boolean
   normalBalance: 'debit' | 'credit'
-  balance: number
-  transactions: AccountTransaction[]
-  previousBalances?: number[]
+  balance: string
+  transactions: ReportTransaction<string>[]
+  previousBalances?: string[]
 }
 
+const amount = z.string().regex(/^-?\d+(?:\.\d+)?$/)
+
+export const earningsComparisonSchema = z
+  .array(
+    z.object({
+      date: z.iso.date(),
+      fiscalYearStart: z.iso.date().nullable(),
+      currentEarnings: amount,
+      unclosedPriorEarnings: amount.nullable(),
+      reportedEquity: amount,
+      equityIncludingUnclosedPrior: amount.nullable()
+    })
+  )
+  .min(1)
+
+export type EarningsComparison = z.infer<typeof earningsComparisonSchema>
+
 export type GenerateBalanceSheetResponse = {
+  isPartial: boolean
+  earningsComparison: EarningsComparison
   labels: string[] // Date labels on the report header
   accounts: BalanceSheetAccount[]
-  totalCurrentAssets: number[]
-  totalNonCurrentAssets: number[]
-  totalAssets: number[]
-  totalCurrentLiabilities: number[]
-  totalNonCurrentLiabilities: number[]
-  totalLiabilities: number[]
-  totalEquities: number[]
-  totalLiabilitiesEquities: number[]
+  totalCurrentAssets: string[]
+  totalNonCurrentAssets: string[]
+  totalAssets: string[]
+  totalCurrentLiabilities: string[]
+  totalNonCurrentLiabilities: string[]
+  totalLiabilities: string[]
+  totalEquities: string[]
+  totalLiabilitiesEquities: string[]
 }

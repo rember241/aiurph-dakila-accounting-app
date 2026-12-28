@@ -7,9 +7,9 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Modules\Accounting\Models\ChartOfAccounts\Account;
 use Modules\Accounting\Services\AccountingDashboardQueryService;
+use Modules\Accounting\Services\BalanceSheet\BalanceSheetQueryService;
 use Modules\Accounting\Services\CurrentTenantContext;
 use Modules\Accounting\Services\IncomeStatement\IncomeStatementQueryService;
-use Modules\Accounting\Services\BalanceSheet\BalanceSheetQueryService;
 
 final class AccountingDashboardController extends Controller
 {

@@ -81,7 +81,9 @@ class ChartOfAccountsQueryService
                 'p.code as parent_code',
                 'p.name as parent_name',
                 'at.name as account_type_name',
+                'at.code as account_type_code',
                 'dt.name as detail_type_name',
+                'dt.code as detail_type_code',
                 'a.created_at',
                 'a.updated_at',
                 'a.is_system'
@@ -145,13 +147,16 @@ class ChartOfAccountsQueryService
             'type' => (string)$row->type,
             'account_type_id' => $row->account_type_id,
             'account_type_name' => $row->account_type_name,
+            'account_type_code' => $row->account_type_code,
             'detail_type_id' => $row->detail_type_id,
             'detail_type_name' => $row->detail_type_name,
+            'detail_type_code' => $row->detail_type_code,
             'parent_id' => $row->parent_id,
             'is_posting' => (bool)$row->is_posting,
             'status' => (string)$row->status,
             'normal_balance' => (string)$row->normal_balance,
             'is_contra' => (bool)$row->is_contra,
+            'contra_account_id' => $row->contra_account_id,
             'is_system' => (bool)$row->is_system,
             'statement_group' => $this->statementGroupFromType((string)$row->type),
             'description' => $row->description,
@@ -206,12 +211,14 @@ class ChartOfAccountsQueryService
                 ->orderByRaw($this->typeOrderExpression().' '.$sortDirection)
                 ->orderBy('a.code', 'asc')
                 ->orderBy('a.name', 'asc')
+                ->orderBy('a.id')
                 ->paginate($perPage);
         }
 
         return $query
             ->orderBy($sortColumn, $sortDirection)
             ->orderBy('a.name', 'asc')
+            ->orderBy('a.id')
             ->paginate($perPage);
     }
 

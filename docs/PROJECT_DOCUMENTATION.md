@@ -4,7 +4,7 @@ For installation, prerequisites, and local startup commands, use the [README](..
 
 ## Product scope
 
-The application includes an accounting dashboard, chart of accounts, journal entries, general ledger, financial reports, accounting setup, fiscal periods, and company-scoped roles. Roles & Permissions is the only settings page.
+The application includes an accounting dashboard, chart of accounts, journal entries, general ledger, financial reports, fund accounting, accounting defaults, fiscal periods and company-scoped roles. Roles & Permissions is the only administration page. See [Architecture](Architecture.md) and [Development](Development.md) for current controls and verification.
 
 `accountingsystem-backend/modules_statuses.json` loads `IdentityAccess`, `Accounting`, and `Users`. The Users module supplies company context, onboarding, and role infrastructure; it does not expose the former user-management workspace in this edition.
 
@@ -32,7 +32,7 @@ Keep route entry points thin. Backend requests validate input, controllers deleg
 
 ## Authentication and authorization
 
-Authentication uses Laravel Sanctum browser sessions and CSRF protection. IdentityAccess owns `/api/login`, `/api/logout`, and `/api/me`. Browser business requests go directly to Laravel using credentials and CSRF headers. Server-rendered pages forward session information using the server helpers.
+Authentication uses Laravel Sanctum browser sessions and CSRF protection. IdentityAccess owns `/api/login`, `/api/logout`, and `/api/me`. Browser requests use the same-origin `/api/laravel` rewrite with credentials and CSRF headers. Server-rendered pages forward session information using the server helpers.
 
 Company routes run through `company.context`, `company.access`, and `company.ability`. The custom role system stores module permissions and computes effective access for the current company. Spatie Permission is not installed. Disabled modules stay unavailable even for company owners.
 
@@ -51,7 +51,7 @@ LARAVEL_API_URL=http://127.0.0.1:8000
 LARAVEL_SESSION_COOKIE_NAME=aiur_laravel_session
 ```
 
-`NEXT_PUBLIC_LARAVEL_API_URL` serves browser requests; `LARAVEL_API_URL` serves server-side requests. The cookie name must match backend `SESSION_COOKIE`. Public variables are embedded in the frontend build, so configure them before building.
+`LARAVEL_API_URL` supplies the server and rewrite destination. `NEXT_PUBLIC_LARAVEL_API_URL` is a compatibility fallback. The cookie name must match backend `SESSION_COOKIE`. Public variables are embedded in the frontend build, so configure them before building.
 
 Backend `.env` supplies database credentials, `APP_KEY`, `APP_URL`, `FRONTEND_URL`, session storage, CORS, and Sanctum stateful domains. Use the checked-in `.env.example` as the full reference. Use one hostname consistently: mixing `localhost` and `127.0.0.1` can prevent cookies from reaching the right origin.
 
@@ -61,7 +61,7 @@ Do not commit actual environment files. Preserve `APP_KEY` and the session store
 
 The dashboard endpoint is `GET /api/v1/accounting/dashboard?startDate=YYYY-MM-DD&date=YYYY-MM-DD`. It resolves all posting accounts for the authenticated company and reuses the income statement and balance sheet services. It does not aggregate sales invoices or inventory quantities. Draft journals do not contribute to the report totals.
 
-The dashboard shows month-to-date income and expenses and the financial position as of the displayed date. Amounts use the ledger's base currency. Loading, unavailable data, and successful zero balances have separate UI states.
+The dashboard also supports `summaryOnly=1` for the monthly overview, trends and rankings. Figures are posted ledger units with unverified currency. Loading, unavailable data and successful zero balances have separate UI states.
 
 Account codes and system-account flags are backend-controlled. When creating accounts, select a compatible core type, account type, and detail type. Do not submit generated codes or attempt to edit locked system accounts. Existing accounting validation and posting rules remain in the module's request and service classes.
 
@@ -108,7 +108,7 @@ Install backend production dependencies with `composer install --no-dev --optimi
 
 Build the frontend with production API URLs using `pnpm build`, then run `pnpm start` under a process manager. Configure HTTPS, CORS, Sanctum domains, and secure session cookies for the actual deployment domains. Back up the database and uploaded files.
 
-Before distributing the project as open source, confirm that the retained commercial frontend template and third-party assets permit the intended redistribution. The root MIT license is preserved and does not supersede those terms.
+Before distribution, confirm the commercial frontend template, fonts, logo and artwork permit the intended redistribution. Preserve the root [AGPL-3.0 license](../LICENSE) and [accounting notices](../NOTICE.md).
 
 ## Troubleshooting
 

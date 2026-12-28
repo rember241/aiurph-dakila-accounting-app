@@ -1,573 +1,523 @@
 'use client'
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 
-// Material UI Components
-import Alert from '@mui/material/Alert'
-import Paper from '@mui/material/Paper'
-import Stack from '@mui/material/Stack'
-import Button from '@mui/material/Button'
-import Tabs from '@mui/material/Tabs'
+import {
+  Alert,
+  Button,
+  CircularProgress,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  MenuItem,
+  Pagination,
+  Paper,
+  Stack,
+  Tab,
+  Tabs,
+  Typography
+} from '@mui/material'
+import { isAxiosError } from 'axios'
 
-import Tab from '@mui/material/Tab'
-import Typography from '@mui/material/Typography'
-
-// MUI Data Grid
-import type { GridPaginationModel } from '@mui/x-data-grid'
-
-// React-toast
-import { Bounce, toast, ToastContainer } from 'react-toastify'
-
-// Custom Components
 import CustomPageHeader from '@components/app/CustomPageHeader'
 import CustomTable from '@components/app/CustomTable'
-import CustomDrawer from '@components/app/CustomDrawer'
 import CustomTextField from '@core/components/mui/TextField'
-
-// Local Components
-import AccountingPeriodKPI from '@views/(protected)/accounting/setup/period-management/components/AccountingPeriodKPI'
-import AccountingPeriodTableActions from '@views/(protected)/accounting/setup/period-management/components/AccountingPeriodTableActions'
-import AccountingPeriodForm from '@views/(protected)/accounting/setup/period-management/components/AccountingPeriodForm'
-
-// Local Hooks
+import { useCurrentTenantAccess } from '@/features/auth/access/components/CurrentTenantAccessProvider'
+import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
+import { useSetupReadCompanyId } from '@/features/(protected)/accounting/setup/setup-company'
+import { extractLaravelErrorMessage } from '@/lib/axios/auth/laravel-browser-client'
 import {
   useAccountingPeriodsQuery,
   useFiscalYearsQuery,
   usePeriodManagementKpiQuery
 } from '@/features/(protected)/accounting/setup/period-management/api/period-management.queries'
-import { useAccountingPeriodController } from '@views/(protected)/accounting/setup/period-management/useAccountingPeriodController'
-
-// Local Types
-import {
-  type AccountingPeriod,
-  type AccountingPeriodsResponse,
-  type FiscalYear,
-  type PeriodStatus,
-  type FiscalYearStatus,
-  toUpdateFiscalYearPayload,
-  toTransitionPeriodStatusPayload
+import type {
+  AccountingPeriod,
+  AccountingPeriodsResponse,
+  FiscalYear,
+  FiscalYearStatus,
+  PeriodStatus
 } from '@/features/(protected)/accounting/setup/period-management/models/period-management.types'
+import {
+  reasonSchema,
+  type CreateFiscalYearSubmitValues
+} from '@/features/(protected)/accounting/setup/period-management/models/period-management.schema'
+import { canSetCurrent } from '@/features/(protected)/accounting/setup/period-management/utils/closure'
+import AccountingPeriodKPI from './components/AccountingPeriodKPI'
+import AccountingPeriodTableActions from './components/AccountingPeriodTableActions'
+import AccountingPeriodForm from './components/AccountingPeriodForm'
+import AccountingPeriodSettingsForm from './components/AccountingPeriodSettingsForm'
+import FiscalYearSettingsForm from './components/FiscalYearSettingsForm'
+import getFiscalYearsTableColumns from './components/FiscalYearsColumns'
+import getPeriodsTableColumns from './components/PeriodsColumns'
+import { useAccountingPeriodController } from './useAccountingPeriodController'
 
-// Local Utils
-import getFiscalYearsTableColumns from '@views/(protected)/accounting/setup/period-management/components/FiscalYearsColumns'
+type Action =
+  | { type: 'period'; period: AccountingPeriod }
+  | { type: 'edit' | 'delete' | 'current'; year: FiscalYear }
+  | { type: 'create'; draft?: CreateFiscalYearSubmitValues }
 
-import CustomDialog from '@components/app/CustomDialog'
-import getPeriodsTableColumns from '@views/(protected)/accounting/setup/period-management/components/PeriodsColumns'
-import AccountingPeriodSettingsForm from '@views/(protected)/accounting/setup/period-management/components/AccountingPeriodSettingsForm'
-import FiscalYearSettingsForm from '@views/(protected)/accounting/setup/period-management/components/FiscalYearSettingsForm'
-import { useCurrentTenantAccess } from '@/features/auth/access/components/CurrentTenantAccessProvider'
-import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
+const titles = {
+  period: 'Period settings',
+  edit: 'Fiscal year settings',
+  delete: 'Delete fiscal year',
+  current: 'Set current fiscal year',
+  create: 'New fiscal year'
+}
 
-function AccountingPeriodPage() {
-  // Period Functions
-  const { createYear, getCurrentYear, setPeriodStatus, updateFiscalYear, deleteFiscalYear } =
+export default function AccountingPeriodPage() {
+  const companyId = useSetupReadCompanyId([APP_ABILITIES.periodRead])
+
+  if (!companyId)
+    return <Alert severity='info'>Period management requires access to a company calendar.</Alert>
+
+  return <CompanyCalendar key={companyId} />
+}
+
+function CompanyCalendar() {
+  const { can } = useCurrentTenantAccess()
+  const create = can(APP_ABILITIES.periodCreate)
+  const write = can(APP_ABILITIES.periodWrite)
+  const remove = can(APP_ABILITIES.periodDelete)
+
+  const { createYear, setCurrentYear, updateFiscalYear, deleteFiscalYear, setPeriodStatus } =
     useAccountingPeriodController()
 
-  const access = useCurrentTenantAccess()
-  const canCreateFiscalYears = access.can(APP_ABILITIES.periodCreate)
-  const canEditPeriods = access.can(APP_ABILITIES.periodWrite)
-  const canDeleteFiscalYears = access.can(APP_ABILITIES.periodDelete)
-  const canManagePeriods = canCreateFiscalYears || canEditPeriods || canDeleteFiscalYears
-  const hasLimitedPeriodAccess = canManagePeriods && !(canCreateFiscalYears && canEditPeriods && canDeleteFiscalYears)
-  const periodManagementKpi = usePeriodManagementKpiQuery()
+  const [action, setAction] = useState<Action | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const [discard, setDiscard] = useState(false)
+  const [confirmation, setConfirmation] = useState('')
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const pending = useRef(false)
+  const busy = [createYear, setCurrentYear, updateFiscalYear, deleteFiscalYear, setPeriodStatus].some(m => m.isPending)
+  const [view, setView] = useState<'period' | 'fiscal_year'>('period')
+  const showPeriods = view === 'period'
+  const [periodSearch, setPeriodSearch] = useState('')
+  const [yearSearch, setYearSearch] = useState('')
+  const [periodStatus, setPeriodFilter] = useState<PeriodStatus | ''>('')
+  const [yearStatus, setYearFilter] = useState<FiscalYearStatus | ''>('')
+  const [selected, setSelected] = useState('')
+  const [page, setPage] = useState(0)
+  const [pageSize, setPageSize] = useState(10)
+  const summary = usePeriodManagementKpiQuery()
+  const options = useFiscalYearsQuery({ page: 0, pageSize: 100 }, showPeriods)
+  const years = useFiscalYearsQuery({ page, pageSize, search: yearSearch, status: yearStatus }, !showPeriods)
+  const choices = options.isError ? [] : (options.data?.data ?? [])
+  const yearId = choices.find(y => y.id === selected)?.id ?? choices.find(y => y.is_current)?.id ?? choices[0]?.id ?? ''
 
-  const [fiscalYearData, setFiscalYearData] = useState<FiscalYear | null>(null)
-  const [openFiscalYearDialog, setOpenFiscalYearDialog] = useState(false)
-  const [fiscalYearToDelete, setFiscalYearToDelete] = useState<FiscalYear | null>(null)
-  const [openDeleteFiscalYearDialog, setOpenDeleteFiscalYearDialog] = useState(false)
-  const [deleteFiscalYearConfirmText, setDeleteFiscalYearConfirmText] = useState('')
-
-  // Column Actions
-  const openFiscalYearSettings = useCallback(
-    (row: FiscalYear) => {
-      if (!canEditPeriods) return
-
-      setFiscalYearData(row)
-      setOpenFiscalYearDialog(true)
-    },
-    [canEditPeriods]
+  const periods = useAccountingPeriodsQuery<AccountingPeriodsResponse>(
+    { fiscal_year_id: yearId, search: periodSearch, status: periodStatus, page, pageSize },
+    { enabled: showPeriods && !!yearId && !options.isFetching }
   )
 
-  const openDeleteFiscalYear = useCallback(
-    (row: FiscalYear) => {
-      if (!canDeleteFiscalYears) return
+  const table = showPeriods ? periods : years
+  const total = table.data?.total ?? 0
+  const failed = showPeriods && options.isError ? options : table.isError ? table : null
+  const loading = table.isFetching || (showPeriods && options.isFetching)
 
-      setFiscalYearToDelete(row)
-      setDeleteFiscalYearConfirmText('')
-      setOpenDeleteFiscalYearDialog(true)
-    },
-    [canDeleteFiscalYears]
+  // A status change or deletion can remove the last match on a filtered page.
+  if (!loading && !failed && table.data && page > 0 && page * pageSize >= total) {
+    setPage(Math.max(0, Math.ceil(total / pageSize) - 1))
+  }
+
+  const periodColumns = useMemo(
+    () => getPeriodsTableColumns(write ? period => setAction({ type: 'period', period }) : undefined),
+    [write]
   )
 
-  const closeDeleteFiscalYear = useCallback(() => {
-    setOpenDeleteFiscalYearDialog(false)
-    setFiscalYearToDelete(null)
-    setDeleteFiscalYearConfirmText('')
-  }, [])
-
-  // Instantiate Fiscal Period Columns
-  const fiscalYearsColumns = useMemo(
+  const yearColumns = useMemo(
     () =>
       getFiscalYearsTableColumns({
-        onEdit: row => openFiscalYearSettings(row),
-        onDelete: row => openDeleteFiscalYear(row),
-        canEditFiscalYears: canEditPeriods,
-        canDeleteFiscalYears
+        edit: write ? year => setAction({ type: 'edit', year }) : undefined,
+        current: write ? year => setAction({ type: 'current', year }) : undefined,
+        remove: remove ? year => setAction({ type: 'delete', year }) : undefined
       }),
-    [canDeleteFiscalYears, canEditPeriods, openDeleteFiscalYear, openFiscalYearSettings]
+    [write, remove]
   )
 
-  const [periodData, setPeriodData] = useState<AccountingPeriod | null>(null)
-  const [openPeriodDialog, setOpenPeriodDialog] = useState(false)
+  const allowed =
+    action?.type === 'delete' ? remove : action?.type === 'create' ? create && (!action.draft || write) : write
 
-  // Column Actions
-  const openPeriodSettings = useCallback(
-    (row: AccountingPeriod) => {
-      if (!canEditPeriods) return
+  const target = action?.type === 'current' ? action.year : action?.type === 'create' ? action.draft : null
+  const reason = reasonSchema.safeParse(confirmation)
 
-      setPeriodData(row)
-      setOpenPeriodDialog(true)
-    },
-    [canEditPeriods]
-  )
-
-  // Instantiate Per Period Columns
-  const periodColumns = useMemo(
-    () =>
-      getPeriodsTableColumns({
-        onLock: row => openPeriodSettings(row),
-        canManagePeriodStatus: canEditPeriods
-      }),
-    [canEditPeriods, openPeriodSettings]
-  )
-
-  // Action Table states
-  const [periodSearchValue, setPeriodSearchValue] = React.useState('')
-  const [fiscalYearSearchValue, setFiscalYearSearchValue] = React.useState('')
-  const [fiscalStatusTypeValue, setFiscalStatusTypeValue] = React.useState<FiscalYearStatus | ''>('')
-  const [periodStatusTypeValue, setPeriodStatusTypeValue] = React.useState<PeriodStatus | ''>('')
-  const [selectedFiscalYearId, setSelectedFiscalYearId] = React.useState('')
-  const [paginationModel, setPaginationModel] = useState<GridPaginationModel>({ page: 0, pageSize: 10 })
-
-  // Get all fiscalYears
-  const fiscalYearsTable = useFiscalYearsQuery({
-    search: fiscalYearSearchValue,
-    status: fiscalStatusTypeValue,
-    page: paginationModel.page,
-    pageSize: paginationModel.pageSize
-  })
-
-  const fiscalYearOptions = useFiscalYearsQuery({
-    page: 0,
-    pageSize: 100
-  })
-
-  // Get all periods
-  const periods = useAccountingPeriodsQuery<AccountingPeriodsResponse>({
-    fiscal_year_id: selectedFiscalYearId || undefined,
-    search: periodSearchValue,
-    status: periodStatusTypeValue,
-    page: paginationModel.page,
-    pageSize: paginationModel.pageSize
-  })
-
-  const fiscalYearPeriodsForStats = useAccountingPeriodsQuery<AccountingPeriodsResponse>(
-    {
-      fiscal_year_id: fiscalYearData?.id,
-      page: 0,
-      pageSize: 100
-    },
-    {
-      enabled: openFiscalYearDialog && !!fiscalYearData?.id
-    }
-  )
-
-  const fiscalYearPeriodStats = useMemo(() => {
-    if (!fiscalYearPeriodsForStats.data) return null
-
-    const rows = fiscalYearPeriodsForStats.data.data
-    const total = fiscalYearPeriodsForStats.data.total ?? rows.length
-    const closed = rows.filter(period => period.status === 'closed').length
-
-    return {
-      total,
-      closed
-    }
-  }, [fiscalYearPeriodsForStats.data])
-
-  // Tab mode
-  const [viewMode, setViewMode] = useState<'period' | 'fiscal_year'>('period')
-
-  // Drawer States
-  const [openDrawer, setOpenDrawer] = useState(false)
-  const [drawerMode, setDrawerMode] = useState<'create' | 'update'>('create')
-  const [open, setOpen] = useState(false)
-
-  // Dialog State
-  const [openDiscardDialog, setOpenDiscardDialog] = useState(false)
-
-  // Form Dirty State
-  const [isDirty, setIsDirty] = useState(false)
-
-  const openCreate = () => {
-    if (!canCreateFiscalYears) return
-
-    // setFiscalYearData(null)
-    setDrawerMode('create')
-    setOpenDrawer(true)
-    setOpen(true)
+  const common = {
+    'aria-label': showPeriods ? 'Accounting periods' : 'Fiscal years',
+    paginationMode: 'server' as const,
+    paginationModel: { page, pageSize },
+    rowCount: total,
+    disableRowSelectionOnClick: true,
+    slots: { footer: () => null },
+    sx: { p: { xs: 1, sm: 4 }, '& .MuiDataGrid-cell': { display: 'flex', alignItems: 'center' } }
   }
 
-  // const openEdit = useCallback((row: AccountingPeriod) => {
-  //   // setFiscalYearData(row)
-  //   setDrawerMode('update')
-  //   setOpenDrawer(true)
-  // }, [])
-
-  // Discard Handler
-  const handleDiscard = () => {
-    setOpenDiscardDialog(false)
-    setDrawerMode('create')
-    setOpenDrawer(false)
-    setOpen(false)
+  function reset() {
+    setAction(null)
+    setConfirmation('')
+    setError('')
+    setDiscard(false)
+    setDirty(false)
   }
 
-  const closeDrawer = useCallback(() => {
-    if (isDirty) {
-      setOpenDiscardDialog(true)
+  function close() {
+    if (pending.current) return
+
+    if (action?.type === 'create' && action.draft) {
+      setAction({ type: 'create' })
+      setConfirmation('')
+      setError('')
 
       return
     }
 
-    setDrawerMode('create')
-    setOpenDrawer(false)
-    setOpen(false)
-  }, [isDirty])
-
-  const closeOnSubmit = () => {
-    setDrawerMode('create')
-    setOpenDrawer(false)
-    setOpen(false)
+    if (action?.type === 'create' && dirty) setDiscard(true)
+    else reset()
   }
 
-  useEffect(() => {
-    const options = fiscalYearOptions.data?.data ?? []
+  async function submit(request: () => Promise<unknown>, message: string) {
+    if (!allowed || pending.current) return
+    pending.current = true
+    setError('')
+    setSuccess('')
 
-    if (options.length === 0) return
+    try {
+      await request()
+      reset()
+      setSuccess(message)
 
-    const selectedIsValid = options.some(option => option.id === selectedFiscalYearId)
+      if (action?.type === 'delete' || action?.type === 'create' || action?.type === 'current') setSelected('')
+    } catch (cause) {
+      const fallback = 'Change not confirmed. Refresh the calendar before retrying.'
 
-    if (selectedFiscalYearId && selectedIsValid) return
-
-    const currentOption = options.find(option => option.is_current)
-    const nextSelectedFiscalYearId = getCurrentYear.data?.id ?? currentOption?.id ?? options[0]?.id ?? ''
-
-    if (nextSelectedFiscalYearId) {
-      setSelectedFiscalYearId(nextSelectedFiscalYearId)
+      setError(
+        isAxiosError(cause) && cause.response?.status === 422 ? extractLaravelErrorMessage(cause, fallback) : fallback
+      )
+    } finally {
+      pending.current = false
     }
-  }, [fiscalYearOptions.data?.data, getCurrentYear.data, selectedFiscalYearId])
+  }
 
-  useEffect(() => {
-    setPaginationModel(prev => ({ ...prev, page: 0 }))
-  }, [viewMode])
+  function confirmCurrent() {
+    if (!write || !reason.success) return
+
+    if (action?.type === 'current' && canSetCurrent(action.year)) {
+      void submit(
+        () => setCurrentYear.mutateAsync({ id: action.year.id, reason: reason.data }),
+        'Current fiscal year changed.'
+      )
+    } else if (action?.type === 'create' && create && action.draft) {
+      const draft = action.draft
+
+      void submit(
+        () => createYear.mutateAsync({ ...draft, is_current: true, reason: reason.data }),
+        'Fiscal year created and set current.'
+      )
+    }
+  }
 
   return (
-    <Stack>
-      <ToastContainer
-        autoClose={2500}
-        hideProgressBar={false}
-        closeOnClick={true}
-        transition={Bounce}
-        position={'top-center'}
-        pauseOnFocusLoss={false}
-      />
-
-      <CustomDialog
-        open={openDeleteFiscalYearDialog}
-        onClose={closeDeleteFiscalYear}
-        title='Delete Fiscal Year'
-        description={
-          fiscalYearToDelete ? (
-            <Stack spacing={2}>
-              <Typography variant='body2'>You are about to permanently delete this fiscal year:</Typography>
-              <Typography variant='body2'>
-                <strong>{fiscalYearToDelete.code}</strong> — {fiscalYearToDelete.name}
-              </Typography>
-              <Typography variant='body2' color='warning.main'>
-                Warning: This will be a delete cascade. All accounting periods under this fiscal year will also be
-                permanently deleted.
-              </Typography>
-              <Typography variant='body2'>Type `delete` below to confirm.</Typography>
-            </Stack>
-          ) : null
-        }
-        actions={
-          <>
-            <Button variant='outlined' onClick={closeDeleteFiscalYear} disabled={deleteFiscalYear.isPending}>
-              Cancel
+    <Stack gap={3} sx={{ minWidth: 0 }}>
+      <CustomPageHeader title='Period Management' description='Manage fiscal years and posting periods' />
+      {summary.isError ? (
+        <Alert
+          severity='error'
+          action={
+            <Button color='inherit' onClick={() => void summary.refetch()} disabled={summary.isFetching}>
+              Retry
             </Button>
-            <Button
-              variant='contained'
-              color='error'
-              disabled={
-                deleteFiscalYearConfirmText.trim() !== 'delete' || deleteFiscalYear.isPending || !fiscalYearToDelete
-              }
-              loading={deleteFiscalYear.isPending}
-              onClick={async () => {
-                if (!fiscalYearToDelete?.id) return
-
-                await toast.promise(deleteFiscalYear.mutateAsync(fiscalYearToDelete.id), {
-                  pending: 'Deleting fiscal year…',
-                  success: 'Fiscal year deleted successfully.',
-                  error: {
-                    render({ data }) {
-                      const err = data as any
-
-                      return err?.message ?? 'Something went wrong.'
-                    }
-                  }
-                })
-
-                closeDeleteFiscalYear()
-              }}
-            >
-              Confirm Delete
-            </Button>
-          </>
-        }
-        disableEscapeKeyDown={deleteFiscalYear.isPending}
-        closeAfterTransition
-        children={
-          <CustomTextField
-            fullWidth
-            label='Confirmation'
-            placeholder='Type delete'
-            value={deleteFiscalYearConfirmText}
-            onChange={event => setDeleteFiscalYearConfirmText(event.target.value)}
-            disabled={deleteFiscalYear.isPending}
-          />
-        }
-      />
-
-      <CustomPageHeader title={'Period Management'} description={'Manage your fiscal year periods'}>
-        {/* Fiscal Period Stats*/}
-        <AccountingPeriodKPI kpi={periodManagementKpi.data ?? null} isLoading={periodManagementKpi.isFetching} />
-      </CustomPageHeader>
-
-      {!canManagePeriods ? (
-        <Alert severity='info' sx={{ mb: 3 }}>
-          You can view fiscal years and periods only. Add, edit, change status, and delete actions appear only when your
-          role grants those specific permissions.
+          }
+        >
+          Could not load the current fiscal year summary.
         </Alert>
-      ) : hasLimitedPeriodAccess ? (
-        <Alert severity='info' sx={{ mb: 3 }}>
-          Some period actions are limited by your role. Only the controls you can use are shown on this page.
+      ) : summary.isFetching ? (
+        <CircularProgress aria-label='Loading summary' size={24} />
+      ) : (
+        summary.data && <AccountingPeriodKPI kpi={summary.data} />
+      )}
+      {success && (
+        <Alert severity='success' onClose={() => setSuccess('')}>
+          {success}
         </Alert>
-      ) : null}
-
-      <CustomDrawer
-        title={drawerMode === 'create' ? 'New Fiscal Year' : 'Edit Fiscal Year'}
-        subtitle={drawerMode === 'create' ? 'Add a new fiscal period' : 'Edit fiscal year details'}
-        open={openDrawer}
-        onClose={closeDrawer}
-        width={420}
-      >
-        {/* Accounting Discard Dialog*/}
-        <CustomDialog
-          title={'Discard Changes'}
-          description={'Are you sure you want to discard your changes?'}
-          actions={
-            <>
-              <Button variant='outlined' onClick={() => setOpenDiscardDialog(false)}>
-                Cancel
-              </Button>
-              <Button variant='contained' color='error' onClick={handleDiscard}>
-                Discard
-              </Button>
-            </>
-          }
-          closeAfterTransition
-          onClose={() => setOpenDiscardDialog(false)}
-          open={openDiscardDialog}
-          children={null}
-        />
-
-        {/* Accounting Period Settings Dialog*/}
-        <CustomDialog
-          icon={<i className='bx-cog' style={{ fontSize: '26px' }} />}
-          title={'Period Settings'}
-          closeAfterTransition
-          onClose={() => setOpenDiscardDialog(false)}
-          open={openPeriodDialog}
-          children={
-            <AccountingPeriodSettingsForm
-              isOpen={openPeriodDialog}
-              onSubmit={async values => {
-                await toast.promise(
-                  setPeriodStatus.mutateAsync({
-                    id: periodData?.id as string,
-                    payload: toTransitionPeriodStatusPayload(values)
-                  }),
-                  {
-                    pending: 'Saving period changes…',
-                    success: 'Period status changed successfully.',
-                    error: {
-                      render({ data }) {
-                        const err = data as any
-
-                        return err?.message ?? 'Something went wrong.'
-                      }
-                    }
-                  }
-                )
-                setOpenPeriodDialog(false)
-              }}
-              onDiscard={() => setOpenPeriodDialog(false)}
-              periodData={periodData}
-            />
-          }
-        />
-
-        {/* Fiscal Year Settings Dialog*/}
-        <CustomDialog
-          icon={<i className='bx-cog' style={{ fontSize: '26px' }} />}
-          title={'Fiscal Year Settings'}
-          closeAfterTransition
-          onClose={() => setOpenFiscalYearDialog(false)}
-          open={openFiscalYearDialog}
-          children={
-            <FiscalYearSettingsForm
-              isOpen={openFiscalYearDialog}
-              periodStats={fiscalYearPeriodStats}
-              isLoadingPeriodStats={fiscalYearPeriodsForStats.isFetching}
-              onSubmit={async values => {
-                await toast.promise(
-                  updateFiscalYear.mutateAsync({
-                    id: fiscalYearData?.id as string,
-                    payload: toUpdateFiscalYearPayload(values)
-                  }),
-                  {
-                    pending: 'Saving fiscal year changes…',
-                    success: 'Fiscal year settings updated successfully.',
-                    error: {
-                      render({ data }) {
-                        const err = data as any
-
-                        return err?.message ?? 'Something went wrong.'
-                      }
-                    }
-                  }
-                )
-                setOpenFiscalYearDialog(false)
-              }}
-              onDiscard={() => setOpenFiscalYearDialog(false)}
-              fiscalYearData={fiscalYearData}
-            />
-          }
-        />
-
-        {/*Accounting Period Form*/}
-        <AccountingPeriodForm
-          actionType={drawerMode}
-          onDiscard={closeDrawer}
-          onSubmit={async values => {
-            if (drawerMode === 'create') {
-              await toast.promise(createYear.mutateAsync(values), {
-                pending: 'Saving Period…',
-                success: 'Period created',
-                error: {
-                  render({ data }) {
-                    const err = data as any
-
-                    return err?.message ?? 'Something went wrong.'
-                  }
-                }
-              })
-              closeOnSubmit()
-            }
-          }}
-          isOpen={open}
-          onDirtyChange={setIsDirty}
-        />
-      </CustomDrawer>
-
-      {/*Table Actions*/}
-      <AccountingPeriodTableActions
-        viewMode={viewMode}
-        onClick={openCreate}
-        onSearchChange={value => {
-          if (viewMode === 'period') {
-            setPeriodSearchValue(value)
-          } else {
-            setFiscalYearSearchValue(value)
-          }
-
-          setPaginationModel(prev => ({ ...prev, page: 0 }))
-        }}
-        onFiscalStatusTypeChange={value => {
-          setFiscalStatusTypeValue(value)
-          setPaginationModel(prev => ({ ...prev, page: 0 }))
-        }}
-        onPeriodStatusTypeChange={value => {
-          setPeriodStatusTypeValue(value)
-          setPaginationModel(prev => ({ ...prev, page: 0 }))
-        }}
-        selectedFiscalYearId={selectedFiscalYearId}
-        onFiscalYearChange={value => {
-          setSelectedFiscalYearId(value)
-          setPaginationModel(prev => ({ ...prev, page: 0 }))
-        }}
-        fiscalYearOptions={fiscalYearOptions.data?.data ?? []}
-        searchValue={viewMode === 'period' ? periodSearchValue : fiscalYearSearchValue}
-        fiscalStatusTypeValue={fiscalStatusTypeValue}
-        periodStatusTypeValue={periodStatusTypeValue}
-        canCreateFiscalYear={canCreateFiscalYears}
-      />
-
+      )}
+      {!write && !create && !remove && <Alert severity='info'>You have read-only access to this calendar.</Alert>}
       <Paper>
         <Tabs
-          value={viewMode}
-          onChange={(_, value: 'period' | 'fiscal_year') => setViewMode(value)}
-          sx={{ pt: 2, px: 4 }}
+          aria-label='Calendar view'
+          value={view}
+          onChange={(_, next) => {
+            setView(next)
+            setPage(0)
+          }}
+          variant='scrollable'
         >
-          <Tab icon={<i className={'bx-data'} />} iconPosition='start' label='Period' value='period' />
-          <Tab icon={<i className={'bx-layer'} />} iconPosition='start' label='Fiscal Years' value='fiscal_year' />
+          <Tab icon={<i className='bx-data' />} iconPosition='start' label='Periods' value='period' />
+          <Tab icon={<i className='bx-layer' />} iconPosition='start' label='Fiscal Years' value='fiscal_year' />
         </Tabs>
-
-        {viewMode === 'period' ? (
-          <CustomTable
-            columns={periodColumns}
-            rows={periods?.data?.data ?? []}
-            paginationMode={'server'}
-            paginationModel={paginationModel}
-            onPaginationModelChange={setPaginationModel}
-            loading={periods.isFetching}
-            rowCount={periods.data?.total ?? 0}
-            getRowHeight={() => 'auto'}
-            sx={{
-              // Targets all cells in the DataGrid
-              '& .MuiDataGrid-cell': {
-                padding: '12px !important', // Adjust padding as needed
-                alignItems: 'center' // or top, bottom
-              }
-            }}
-          />
+        <AccountingPeriodTableActions
+          viewMode={view}
+          canCreateFiscalYear={create}
+          onClick={() => setAction({ type: 'create' })}
+          searchValue={showPeriods ? periodSearch : yearSearch}
+          onSearchChange={value => {
+            ;(showPeriods ? setPeriodSearch : setYearSearch)(value)
+            setPage(0)
+          }}
+          fiscalStatusTypeValue={yearStatus}
+          onFiscalStatusTypeChange={value => {
+            setYearFilter(value)
+            setPage(0)
+          }}
+          periodStatusTypeValue={periodStatus}
+          onPeriodStatusTypeChange={value => {
+            setPeriodFilter(value)
+            setPage(0)
+          }}
+          selectedFiscalYearId={yearId}
+          fiscalYearOptions={choices}
+          onFiscalYearChange={value => {
+            setSelected(value)
+            setPage(0)
+          }}
+        />
+        {failed ? (
+          <Alert
+            severity='error'
+            action={
+              <Button color='inherit' disabled={failed.isFetching} onClick={() => void failed.refetch()}>
+                Retry
+              </Button>
+            }
+          >
+            Could not load {failed === periods ? 'periods' : 'fiscal years'}.
+          </Alert>
+        ) : loading ? (
+          <Stack alignItems='center' p={6}>
+            <CircularProgress aria-label='Loading calendar' />
+          </Stack>
+        ) : showPeriods && !yearId ? (
+          <Alert severity='info'>No fiscal years available.</Alert>
         ) : (
-          <CustomTable
-            columns={fiscalYearsColumns}
-            rows={fiscalYearsTable?.data?.data ?? []}
-            checkBoxSelection={canDeleteFiscalYears}
-            paginationMode={'server'}
-            paginationModel={paginationModel}
-            onPaginationModelChange={setPaginationModel}
-            loading={fiscalYearsTable.isFetching}
-            rowCount={fiscalYearsTable.data?.total ?? 0}
-            getRowHeight={() => 56}
-          />
+          <>
+            {showPeriods ? (
+              <CustomTable {...common} rows={periods.data?.data ?? []} columns={periodColumns} />
+            ) : (
+              <CustomTable {...common} rows={years.data?.data ?? []} columns={yearColumns} />
+            )}
+            {total > 0 && (
+              <Stack
+                direction={{ xs: 'column', sm: 'row' }}
+                gap={3}
+                p={3}
+                justifyContent='space-between'
+                alignItems='center'
+                flexWrap='wrap'
+              >
+                <Stack direction='row' alignItems='center' gap={3}>
+                  <CustomTextField
+                    label='Rows per page'
+                    select
+                    value={pageSize}
+                    onChange={e => {
+                      setPageSize(Number(e.target.value))
+                      setPage(0)
+                    }}
+                  >
+                    {[5, 10, 20, 30, 50].map(size => (
+                      <MenuItem key={size} value={size}>
+                        {size}
+                      </MenuItem>
+                    ))}
+                  </CustomTextField>
+                  <Typography variant='body2'>
+                    {page * pageSize + 1}–{Math.min(total, (page + 1) * pageSize)} of {total}
+                  </Typography>
+                </Stack>
+                <Pagination
+                  aria-label='Calendar pages'
+                  page={page + 1}
+                  count={Math.ceil(total / pageSize)}
+                  onChange={(_, next) => setPage(next - 1)}
+                  siblingCount={0}
+                  showFirstButton
+                  showLastButton
+                />
+              </Stack>
+            )}
+          </>
         )}
       </Paper>
+      {action && allowed && (
+        <Dialog open fullWidth maxWidth='sm' onClose={close} aria-labelledby='calendar-title'>
+          <DialogTitle id='calendar-title'>{target ? 'Confirm current fiscal year' : titles[action.type]}</DialogTitle>
+          <DialogContent dividers>
+            {error && !target && (
+              <Alert severity='error' sx={{ mb: 3 }}>
+                {error}
+              </Alert>
+            )}
+            {action.type === 'period' && (
+              <AccountingPeriodSettingsForm
+                period={action.period}
+                busy={busy}
+                close={close}
+                save={payload =>
+                  void submit(
+                    () => setPeriodStatus.mutateAsync({ id: action.period.id, payload }),
+                    'Period status updated.'
+                  )
+                }
+              />
+            )}
+            {action.type === 'edit' && (
+              <FiscalYearSettingsForm
+                year={action.year}
+                busy={busy}
+                close={close}
+                save={payload =>
+                  void submit(
+                    () => updateFiscalYear.mutateAsync({ id: action.year.id, payload }),
+                    'Fiscal year updated.'
+                  )
+                }
+              />
+            )}
+            {action.type === 'delete' && (
+              <Stack gap={4}>
+                <Alert severity='warning'>
+                  This permanently deletes {action.year.code} — {action.year.name} and all its periods.
+                </Alert>
+                <CustomTextField
+                  label='Type delete to confirm'
+                  disabled={busy}
+                  value={confirmation}
+                  onChange={e => setConfirmation(e.target.value)}
+                />
+                <Stack direction='row' justifyContent='flex-end' gap={2}>
+                  <Button disabled={busy} onClick={close}>
+                    Cancel
+                  </Button>
+                  <Button
+                    variant='contained'
+                    color='error'
+                    disabled={busy || confirmation !== 'delete'}
+                    onClick={() =>
+                      void submit(() => deleteFiscalYear.mutateAsync(action.year.id), 'Fiscal year deleted.')
+                    }
+                  >
+                    Confirm delete
+                  </Button>
+                </Stack>
+              </Stack>
+            )}
+            {action.type === 'create' && (
+              <div hidden={Boolean(target)}>
+                <AccountingPeriodForm
+                  canSetCurrent={write}
+                  isSubmitting={busy}
+                  onDiscard={close}
+                  onDirtyChange={setDirty}
+                  onSubmit={values => {
+                    if (values.is_current) {
+                      if (write) {
+                        setError('')
+                        setAction({ type: 'create', draft: values })
+                      }
+
+                      return
+                    }
+
+                    return submit(() => createYear.mutateAsync(values), 'Fiscal year created.')
+                  }}
+                />
+              </div>
+            )}
+            {target && (
+              <CurrentConfirmation
+                target={target}
+                creating={action.type === 'create'}
+                busy={busy}
+                error={error}
+                confirmation={confirmation}
+                setConfirmation={setConfirmation}
+                confirm={confirmCurrent}
+                cancel={close}
+              />
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
+      {discard && (
+        <Dialog open onClose={() => setDiscard(false)} aria-labelledby='discard-calendar'>
+          <DialogTitle id='discard-calendar'>Discard unsaved fiscal year?</DialogTitle>
+          <DialogContent>
+            <Button onClick={() => setDiscard(false)}>Keep editing</Button>
+            <Button color='error' onClick={reset}>
+              Discard
+            </Button>
+          </DialogContent>
+        </Dialog>
+      )}
     </Stack>
   )
 }
 
-export default AccountingPeriodPage
+type ConfirmationProps = {
+  target: FiscalYear | CreateFiscalYearSubmitValues
+  creating: boolean
+  busy: boolean
+  error: string
+  confirmation: string
+  setConfirmation: (value: string) => void
+  confirm: () => void
+  cancel: () => void
+}
+
+function CurrentConfirmation({
+  target,
+  creating,
+  busy,
+  error,
+  confirmation,
+  setConfirmation,
+  confirm,
+  cancel
+}: ConfirmationProps) {
+  return (
+    <Stack gap={4}>
+      {error && <Alert severity='error'>{error}</Alert>}
+      <Typography>
+        {target.code} — {target.name} ({target.start_date.slice(0, 10)} – {target.end_date.slice(0, 10)})
+      </Typography>
+      <Alert severity='warning'>
+        This opens the selected year and permanently closes every other open fiscal year and all its periods, including
+        soft-closed periods. Posting there will stop. Final closures cannot be reversed. Prepared closed years that are
+        not current are unaffected. Close each fund’s net earnings by journal before switching years.
+      </Alert>
+      <CustomTextField
+        autoFocus
+        required
+        multiline
+        label='Reason'
+        disabled={busy}
+        value={confirmation}
+        onChange={e => setConfirmation(e.target.value)}
+        slotProps={{ htmlInput: { maxLength: 500 } }}
+        helperText={`${confirmation.length}/500`}
+      />
+      <Stack direction='row' gap={2} justifyContent='flex-end' flexWrap='wrap'>
+        <Button onClick={cancel} disabled={busy}>
+          Cancel
+        </Button>
+        <Button
+          variant='contained'
+          color='error'
+          disabled={busy || !reasonSchema.safeParse(confirmation).success}
+          onClick={confirm}
+        >
+          {creating ? 'Confirm create and set current' : 'Confirm set current'}
+        </Button>
+      </Stack>
+    </Stack>
+  )
+}

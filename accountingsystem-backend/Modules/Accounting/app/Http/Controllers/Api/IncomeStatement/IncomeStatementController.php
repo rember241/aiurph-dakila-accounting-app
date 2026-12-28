@@ -3,12 +3,9 @@
 namespace Modules\Accounting\Http\Controllers\Api\IncomeStatement;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Support\Collection;
+use Modules\Accounting\Exports\ReportSnapshot;
 use Modules\Accounting\Http\Requests\IncomeStatement\DownloadIncomeStatementRequest;
 use Modules\Accounting\Http\Requests\IncomeStatement\GenerateIncomeStatementRequest;
-use Modules\Accounting\Models\ChartOfAccounts\Account;
-use Modules\Accounting\Models\JournalEntries\JournalItem;
-use Modules\Accounting\Services\CurrentTenantContext;
 use Modules\Accounting\Services\IncomeStatement\IncomeStatementQueryService;
 
 class IncomeStatementController extends Controller
@@ -27,7 +24,7 @@ class IncomeStatementController extends Controller
         $params = $request->validated();
         $accounts = $this->incomeStatementService->generateReport($params);
 
-        return response()->json($accounts);
+        return ReportSnapshot::response(IncomeStatementQueryService::class, $params, $accounts);
     }
 
     /**
@@ -36,6 +33,6 @@ class IncomeStatementController extends Controller
     public function download(DownloadIncomeStatementRequest $request)
     {
         $params = $request->validated();
-        return $this->incomeStatementService->downloadReport($params);
+        return ReportSnapshot::download($this->incomeStatementService->downloadReport($params));
     }
 }

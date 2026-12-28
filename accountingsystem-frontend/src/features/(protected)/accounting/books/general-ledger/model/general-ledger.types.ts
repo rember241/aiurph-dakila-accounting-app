@@ -1,5 +1,5 @@
+import type { ReportAmount, ReportTransaction } from '@/features/(protected)/accounting/reports/report-money'
 import type {
-  AccountTransaction,
   CoreType
 } from '@/features/(protected)/accounting/setup/chart-of-accounts/model/accounts.types'
 
@@ -17,9 +17,9 @@ export type GeneralLedgerAccount = {
   name: string
   type: CoreType // Account core types
   normalBalance: 'debit' | 'credit'
-  openingBalance: number
-  debit: number
-  credit: number
-  balance: number
-  transactions: AccountTransaction[]
+  openingBalance: ReportAmount
+  debit: ReportAmount
+  credit: ReportAmount
+  balance: ReportAmount
+  transactions: ReportTransaction[]
 }

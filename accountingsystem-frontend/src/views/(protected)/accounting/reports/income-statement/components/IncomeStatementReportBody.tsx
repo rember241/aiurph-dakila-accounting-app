@@ -10,7 +10,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableFooter,
   TableHead,
   TableRow,
@@ -22,8 +21,9 @@ import type {
   IncomeStatementAccount
 } from '@/features/(protected)/accounting/reports/income-statement/model/income-statement.types'
 
-import { currencyFormatter } from '@/utils/journal-entries/currencyFormatter'
+import { formatReportMoney } from '@/features/(protected)/accounting/reports/report-money'
 import { AccountJournalEntriesCollapse } from '@components/app/Accounting/AccountJournalEntriesCollapse'
+import ComparisonTableContainer from '@components/app/Accounting/ComparisonTableContainer'
 
 // Props for this functional component
 interface ReportProps {
@@ -49,14 +49,15 @@ function IncomeStatementReportBody({ data, isLoading, handleViewingTransaction }
   // Number of columns the account name cell plus one column per date label spans
   const colSpan = (data?.labels.length ?? 1) + 1
 
-  const renderAccountRows = (type: 'revenue' | 'expense') =>
+  const renderAccountRows = (type: IncomeStatementAccount['type']) =>
     data?.accounts
       ?.filter(account => account.type === type)
       .map(account => {
-        const isExpanded = expandedAccountIds.has(account.id)
+        const rowKey = `${type}-${account.id}`
+        const isExpanded = expandedAccountIds.has(rowKey)
 
         return (
-          <Fragment key={account.id}>
+          <Fragment key={rowKey}>
             <TableRow hover>
               <TableCell
                 align='left'
@@ -72,8 +73,9 @@ function IncomeStatementReportBody({ data, isLoading, handleViewingTransaction }
                 <Stack direction='row' alignItems='center' gap={1}>
                   <IconButton
                     size='small'
-                    onClick={() => toggleAccount(account.id)}
-                    aria-label={isExpanded ? 'Collapse journal entries' : 'Expand journal entries'}
+                    onClick={() => toggleAccount(rowKey)}
+                    aria-expanded={isExpanded}
+                    aria-label={`${isExpanded ? 'Collapse' : 'Expand'} journal entries for ${account.name}`}
                   >
                     <i
                       className='bx-chevron-right'
@@ -96,7 +98,7 @@ function IncomeStatementReportBody({ data, isLoading, handleViewingTransaction }
               </TableCell>
 
               <TableCell align='right' sx={{ borderBottom: isExpanded ? 'none' : undefined }}>
-                <Typography variant='subtitle2'>{currencyFormatter.format(account.balance)}</Typography>
+                <Typography variant='subtitle2'>{formatReportMoney(account.balance)}</Typography>
               </TableCell>
               {account?.previousBalances?.map((previousBalance, index) => (
                 <TableCell
@@ -104,7 +106,7 @@ function IncomeStatementReportBody({ data, isLoading, handleViewingTransaction }
                   align='right'
                   sx={{ borderBottom: isExpanded ? 'none' : undefined }}
                 >
-                  <Typography variant='subtitle2'>{currencyFormatter.format(previousBalance)}</Typography>
+                  <Typography variant='subtitle2'>{formatReportMoney(previousBalance)}</Typography>
                 </TableCell>
               ))}
             </TableRow>
@@ -114,8 +116,84 @@ function IncomeStatementReportBody({ data, isLoading, handleViewingTransaction }
         )
       })
 
+  const renderSection = (type: IncomeStatementAccount['type'], label: string, totals?: string[]) => (
+    <Table stickyHeader aria-label={label} sx={{ mb: 5 }}>
+      <TableHead>
+        <TableRow sx={{ borderBottom: theme => `4px solid ${theme.palette.divider}` }}>
+          <TableCell
+            sx={{
+              minWidth: '270px',
+              position: 'sticky',
+              left: 0,
+              zIndex: 3
+            }}
+          >
+            <Typography sx={{ fontWeight: 'bold' }} variant='h6'>
+              {label}
+            </Typography>
+          </TableCell>
+
+          {data?.labels.map(dateLabel => (
+            <TableCell key={`${dateLabel}-${type}`} sx={{ fontWeight: 'bold', minWidth: '170px' }} align='right'>
+              {dateLabel}
+            </TableCell>
+          ))}
+        </TableRow>
+      </TableHead>
+
+      <TableBody>{renderAccountRows(type)}</TableBody>
+
+      <TableFooter>
+        <TableRow>
+          <TableCell
+            align='right'
+            sx={{
+              borderBottom: 'none',
+              position: 'sticky',
+              left: 0,
+              zIndex: 1,
+              backgroundColor: theme => theme.palette.background.paper
+            }}
+          >
+            <Typography variant='subtitle2' sx={{ fontWeight: 'bold' }}>
+              TOTAL {label}
+            </Typography>
+          </TableCell>
+          {totals?.map((amount, index) => (
+            <TableCell key={`${type}-total-${index}`} align='right' sx={{ borderBottom: 'none' }}>
+              <Typography variant='subtitle2'>{formatReportMoney(amount)}</Typography>
+            </TableCell>
+          ))}
+        </TableRow>
+        {type === 'expense' && (
+          <TableRow>
+            <TableCell
+              align='right'
+              sx={{
+                borderBottom: 'none',
+                position: 'sticky',
+                left: 0,
+                zIndex: 1,
+                backgroundColor: theme => theme.palette.background.paper
+              }}
+            >
+              <Typography variant='subtitle2' sx={{ fontWeight: 'bold' }}>
+                NET LOSS/PROFIT
+              </Typography>
+            </TableCell>
+            {data?.netTotal.map((total, index) => (
+              <TableCell key={`${total}-total-${index}`} align='right' sx={{ borderBottom: 'none' }}>
+                <Typography variant='subtitle2'>{formatReportMoney(total)}</Typography>
+              </TableCell>
+            ))}
+          </TableRow>
+        )}
+      </TableFooter>
+    </Table>
+  )
+
   return (
-    <Paper sx={{ p: 5 }}>
+    <Paper sx={{ p: { xs: 2, sm: 5 } }}>
       {isLoading ? (
         <Stack alignItems='center' justifyContent='center'>
           <Skeleton width='100%' height='100px' />
@@ -124,133 +202,10 @@ function IncomeStatementReportBody({ data, isLoading, handleViewingTransaction }
           <Skeleton width='100%' height='60px' />
         </Stack>
       ) : (
-        <TableContainer sx={{ overflowX: 'auto' }}>
-          {/* Revenue Table */}
-          <Table stickyHeader sx={{ mb: 5 }}>
-            <TableHead>
-              <TableRow sx={{ borderBottom: theme => `4px solid ${theme.palette.divider}` }}>
-                <TableCell
-                  sx={{
-                    minWidth: '270px',
-                    position: 'sticky',
-                    left: 0,
-                    zIndex: 3
-                  }}
-                >
-                  <Typography sx={{ fontWeight: 'bold' }} variant='h6'>
-                    REVENUE
-                  </Typography>
-                </TableCell>
-
-                {data?.labels.map(dateLabel => (
-                  <TableCell key={`${dateLabel}-revenue`} sx={{ fontWeight: 'bold', minWidth: '170px' }} align='right'>
-                    {dateLabel}
-                  </TableCell>
-                ))}
-              </TableRow>
-            </TableHead>
-
-            <TableBody>{renderAccountRows('revenue')}</TableBody>
-
-            <TableFooter>
-              <TableRow>
-                <TableCell
-                  align='right'
-                  sx={{
-                    borderBottom: 'none',
-                    position: 'sticky',
-                    left: 0,
-                    zIndex: 1,
-                    backgroundColor: theme => theme.palette.background.paper
-                  }}
-                >
-                  <Typography variant='subtitle2' sx={{ fontWeight: 'bold' }}>
-                    TOTAL REVENUE
-                  </Typography>
-                </TableCell>
-                {data?.totalRevenue.map((revenue, index) => (
-                  <TableCell key={`${revenue}-totalRevenue-${index}`} align='right' sx={{ borderBottom: 'none' }}>
-                    <Typography variant='subtitle2'>{currencyFormatter.format(revenue)}</Typography>
-                  </TableCell>
-                ))}
-              </TableRow>
-            </TableFooter>
-          </Table>
-
-          {/* Expenses Table */}
-          <Table stickyHeader>
-            <TableHead>
-              <TableRow sx={{ borderBottom: theme => `4px solid ${theme.palette.divider}` }}>
-                <TableCell
-                  sx={{
-                    minWidth: '270px',
-                    position: 'sticky',
-                    left: 0,
-                    zIndex: 3
-                  }}
-                >
-                  <Typography sx={{ fontWeight: 'bold' }} variant='h6'>
-                    EXPENSES
-                  </Typography>
-                </TableCell>
-                {data?.labels.map(dateLabel => (
-                  <TableCell key={`${dateLabel}-expense`} sx={{ fontWeight: 'bold', minWidth: '170px' }} align='right'>
-                    {dateLabel}
-                  </TableCell>
-                ))}
-              </TableRow>
-            </TableHead>
-
-            <TableBody>{renderAccountRows('expense')}</TableBody>
-
-            <TableFooter>
-              <TableRow>
-                <TableCell
-                  align='right'
-                  sx={{
-                    borderBottom: 'none',
-                    position: 'sticky',
-                    left: 0,
-                    zIndex: 1,
-                    backgroundColor: theme => theme.palette.background.paper
-                  }}
-                >
-                  <Typography variant='subtitle2' sx={{ fontWeight: 'bold' }}>
-                    TOTAL EXPENSES
-                  </Typography>
-                </TableCell>
-                {data?.totalExpense.map((expense, index) => (
-                  <TableCell key={`${expense}-totalExpense-${index}`} align='right' sx={{ borderBottom: 'none' }}>
-                    <Typography variant='subtitle2'>{currencyFormatter.format(expense)}</Typography>
-                  </TableCell>
-                ))}
-              </TableRow>
-
-              {/* Net Loss/Profit */}
-              <TableRow>
-                <TableCell
-                  align='right'
-                  sx={{
-                    borderBottom: 'none',
-                    position: 'sticky',
-                    left: 0,
-                    zIndex: 1,
-                    backgroundColor: theme => theme.palette.background.paper
-                  }}
-                >
-                  <Typography variant='subtitle2' sx={{ fontWeight: 'bold' }}>
-                    NET LOSS/PROFIT
-                  </Typography>
-                </TableCell>
-                {data?.netTotal.map((total, index) => (
-                  <TableCell key={`${total}-total-${index}`} align='right' sx={{ borderBottom: 'none' }}>
-                    <Typography variant='subtitle2'>{currencyFormatter.format(total)}</Typography>
-                  </TableCell>
-                ))}
-              </TableRow>
-            </TableFooter>
-          </Table>
-        </TableContainer>
+        <ComparisonTableContainer label='Income statement by account'>
+          {renderSection('revenue', 'REVENUE', data?.totalRevenue)}
+          {renderSection('expense', 'EXPENSES', data?.totalExpense)}
+        </ComparisonTableContainer>
       )}
     </Paper>
   )

@@ -42,6 +42,7 @@ final class UpdateFiscalYearRequest extends FormRequest
             ],
             'name' => ['required', 'string', 'max:50'],
             'status' => ['required', new Enum(FiscalYearStatus::class)],
+            'reason' => ['nullable', 'string', 'max:500'],
         ];
     }
 }

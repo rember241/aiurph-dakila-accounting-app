@@ -3,7 +3,6 @@
 namespace Modules\Accounting\Http\Requests\JournalNumbers;
 
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class StoreJournalNumberRequest extends FormRequest
 {
@@ -12,18 +11,12 @@ class StoreJournalNumberRequest extends FormRequest
      */
     public function rules(): array
     {
-        // Prefix rule checks the uniqueness of prefix of the new journal number against non-soft-deleted journal numbers
+        // Availability depends on archived series and historical entries; check it under lock.
         return [
-            'name' =>          ['required', 'string'],
-            'prefix' =>        [
-                'required',
-                'string',
-                Rule::unique('journal_numbers', 'prefix')
-                    ->where('company_id', $this->attributes->get('company_id'))
-                    ->whereNull('deleted_at'),
-            ],
+            'name' => ['required', 'string', 'max:255'],
+            'prefix' => ['required', 'string', 'max:255'],
             'resetInterval' => ['required', 'string', 'in:daily,weekly,monthly,yearly'],
-            'status' =>        ['required', 'string', 'in:active,inactive'],
+            'status' => ['required', 'string', 'in:active,inactive'],
         ];
     }
 
@@ -32,6 +25,6 @@ class StoreJournalNumberRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return true;
+        return filled($this->attributes->get('company_id'));
     }
 }

@@ -3,13 +3,10 @@
 namespace Modules\Accounting\Http\Controllers\Api\BalanceSheet;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Support\Collection;
+use Modules\Accounting\Exports\ReportSnapshot;
 use Modules\Accounting\Http\Requests\BalanceSheet\DownloadBalanceSheetRequest;
 use Modules\Accounting\Http\Requests\BalanceSheet\GenerateBalanceSheetRequest;
-use Modules\Accounting\Models\ChartOfAccounts\Account;
-use Modules\Accounting\Models\JournalEntries\JournalItem;
 use Modules\Accounting\Services\BalanceSheet\BalanceSheetQueryService;
-use Modules\Accounting\Services\CurrentTenantContext;
 
 class BalanceSheetController extends Controller
 {
@@ -27,12 +24,12 @@ class BalanceSheetController extends Controller
         $params = $request->validated();
         $accounts = $this->balanceSheetService->generateReport($params);
 
-        return response()->json($accounts);
+        return ReportSnapshot::response(BalanceSheetQueryService::class, $params, $accounts);
     }
 
     public function download(DownloadBalanceSheetRequest $request)
     {
         $params = $request->validated();
-        return $this->balanceSheetService->downloadReport($params);
+        return ReportSnapshot::download($this->balanceSheetService->downloadReport($params));
     }
 }

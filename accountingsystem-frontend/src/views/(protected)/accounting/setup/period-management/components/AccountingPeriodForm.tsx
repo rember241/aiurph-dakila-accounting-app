@@ -9,7 +9,6 @@ import Grid from '@mui/material/Grid'
 import { Box, Stack } from '@mui/material'
 import Typography from '@mui/material/Typography'
 import Button from '@mui/material/Button'
-import Chip from '@mui/material/Chip'
 
 import { format, startOfMonth } from 'date-fns'
 
@@ -32,11 +31,10 @@ import {
 // Third-party Imports
 
 type AccountsPeriodFormProps = {
-  actionType: 'create' | 'update'
+  canSetCurrent: boolean
   onSubmit: (values: CreateFiscalYearSubmitValues) => void | Promise<void>
   onDiscard: () => void
   isSubmitting?: boolean
-  isOpen: boolean
   onDirtyChange?: (dirty: boolean) => void
 }
 
@@ -51,11 +49,10 @@ const baseDefaults: CreateFiscalYearFormValues = {
 }
 
 function AccountingPeriodForm({
-  actionType,
+  canSetCurrent,
   onDiscard,
   isSubmitting,
   onSubmit,
-  isOpen,
   onDirtyChange
 }: AccountsPeriodFormProps) {
   /**
@@ -68,7 +65,6 @@ function AccountingPeriodForm({
     control,
     register,
     handleSubmit,
-    reset,
     setValue,
     watch,
     formState: { errors, isDirty }
@@ -78,6 +74,7 @@ function AccountingPeriodForm({
   })
 
   const startDate = watch('start_date')
+  const makeCurrent = canSetCurrent && Boolean(watch('is_current'))
 
   /**
    * Calls the `onDirtyChange` function with the current form's `isDirty` state whenever it changes.
@@ -87,18 +84,11 @@ function AccountingPeriodForm({
     onDirtyChange?.(isDirty)
   }, [isDirty, onDirtyChange])
 
-  // Resets drawer everytime after closing
-  useEffect(() => {
-    if (!isOpen) {
-      reset(baseDefaults)
-    }
-  }, [isOpen, reset])
-
   // Handle Submit
   const submit: SubmitHandler<CreateFiscalYearFormValues> = values => {
     const payload: CreateFiscalYearSubmitValues = createFiscalYearSchema.parse(values)
 
-    onSubmit(payload)
+    return onSubmit({ ...payload, is_current: canSetCurrent && payload.is_current })
   }
 
   // Automate Fiscal Year creation
@@ -112,17 +102,12 @@ function AccountingPeriodForm({
 
     // Write back normalized start + computed end
     setValue('start_date', format(start, 'yyyy-MM-dd'), { shouldValidate: true, shouldDirty: true })
-    setValue('end_date', format(end, 'yyyy-MM-dd'), { shouldValidate: true, shouldDirty: true })
+    setValue('end_date', format(end, 'yyyy-MM-dd'), { shouldValidate: true })
   }, [startDate, setValue])
 
   return (
     <>
-      <Stack
-        component={'form'}
-        onSubmit={handleSubmit(submit)}
-        sx={{ width: '100%', p: 8, gap: 5, height: '100%' }}
-        spacing={5}
-      >
+      <Stack component={'form'} onSubmit={handleSubmit(submit)} sx={{ width: '100%', pt: 1 }} spacing={5}>
         <Stack direction={'column'} spacing={2}>
           <Typography variant={'h5'}>Fiscal Year Details</Typography>
 
@@ -134,8 +119,8 @@ function AccountingPeriodForm({
             fullWidth
             {...register('code')}
             required={true}
-            error={!!errors.name}
-            helperText={errors.name?.message}
+            error={!!errors.code}
+            helperText={errors.code?.message}
           />
 
           <CustomTextField
@@ -201,50 +186,43 @@ function AccountingPeriodForm({
               />
             </Grid>
           </Grid>
-          <Box>
-            <Controller
-              name='is_current'
-              control={control}
-              render={({ field }) => (
-                <>
-                  <FormControlLabel
-                    disabled={isSubmitting}
-                    control={
-                      <Switch
-                        id='is-current'
-                        checked={Boolean(field.value)}
-                        onChange={(_, checked) => field.onChange(checked)}
-                        size='medium'
-                      />
-                    }
-                    label='Current Year Period'
-                  />
-                  <Chip
-                    icon={<i className='bx bx-error' style={{ marginTop: 4 }} />}
-                    sx={{
-                      height: 'auto',
-                      alignItems: 'flex-start',
-                      '& .MuiChip-label': {
-                        display: 'block',
-                        whiteSpace: 'normal',
-                        textAlign: 'left'
+          {canSetCurrent && (
+            <Box>
+              <Controller
+                name='is_current'
+                control={control}
+                render={({ field }) => (
+                  <>
+                    <FormControlLabel
+                      disabled={isSubmitting}
+                      control={
+                        <Switch
+                          id='is-current'
+                          checked={Boolean(field.value)}
+                          onChange={(_, checked) => field.onChange(checked)}
+                          size='medium'
+                        />
                       }
-                    }}
-                    color='warning'
-                    variant='tonal'
-                    label='Enabling this will disable all other fiscal years and may affect posting.'
-                  />
-                </>
-              )}
-            />
-          </Box>
+                      label='Set as current fiscal year'
+                    />
+                    {makeCurrent && (
+                      <Typography color='warning.main'>
+                        Other open years and their periods will close permanently. Close each fund’s net earnings by journal first.
+                      </Typography>
+                    )}
+                  </>
+                )}
+              />
+            </Box>
+          )}
         </Stack>
 
         <Stack direction='row' spacing={2} justifyContent='flex-start'>
           <Button type='submit' variant='contained' disabled={isSubmitting}>
-            {actionType === 'create' ? 'Create' : 'Save'}
+            {makeCurrent ? 'Review and confirm' : 'Create'}
           </Button>
           <Button
+            disabled={isSubmitting}
             color={isDirty ? 'error' : 'secondary'}
             variant='tonal'
             onClick={() => {
