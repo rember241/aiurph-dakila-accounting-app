@@ -1,144 +1,19 @@
-# Users Module (Backend)
+# Users in Free Accounting
 
-Enterprise-grade user, role, onboarding, and company-access APIs for the ERP.
+Sanctum authenticates the APIs below. A user works in one current company, resolved by `CompanyContextService` from ownership or active membership. A company or tenant header can assert that context, never select another company.
 
-## What This Module Adds
+## Onboarding and access
 
-- `roles` table (UUID primary key) with JSON module permissions.
-- `role_user` pivot table for global/shared role assignments.
-- Additional user-management fields on `users` (`status`, `department`, `access_level`, `avatar_url`, `last_active_at`).
-- Company foundation stored on the existing legacy tenancy tables for compatibility:
-  - `tenants` as the current company master table
-- `tenant_memberships` as company membership rows
-- `membership_roles` as company-scoped role assignments
-- `org_units` as company organization-structure units
-- `tenant_databases` retained only for future compatibility
-  - `invitations` retained for future compatibility
-- Versioned API endpoints under `/api/v1/*` protected by Sanctum auth.
-- Audit logging via the existing `App\\Services\\Audit\\AuditLogService`.
+- `GET /api/v1/me/onboarding-status` checks whether the account needs its initial company.
+- `POST /api/v1/me/onboarding/company-setup` creates the company, owner membership, roles, optional head office and fiscal year with twelve periods in one transaction. Choose `empty` or `generated` for `accounts_setup.mode`. Neither assigns posting defaults.
+- `GET /api/v1/company`, `/api/v1/companies` and `/api/v1/companies/{company}` expose the current company. `/api/v1/tenants` and `/api/v1/tenants/{tenant}` are deprecated read-only aliases.
+- `GET /api/v1/me/access` returns company identifiers, owner access, effective abilities and disabled modules. Only accounting, journal, period and roles permissions are assignable. Historical grants outside this list do not authorize access.
+- `/api/v1/roles` and its detail, status and stats routes require the corresponding `roles.read`, `roles.create`, `roles.write` or `roles.delete` ability. Only the owner may edit the admin role. Existing organization links and membership restrictions remain in effect.
 
-## Setup
+## Company Settings
 
-1. Run migrations:
-   - `php artisan migrate`
-2. Seed defaults:
-   - `php artisan db:seed`
-3. Login to receive a Sanctum token for authenticated API access.
-4. Call the APIs through the frontend proxy with the Bearer token.
+`GET /api/v1/settings/company` requires `accounting.read`. The `data` object contains `id`, `name`, `display_name`, `email`, `phone`, `address`, `timezone`, `version` and `can_edit`.
 
-## Current Domain Model
+Only the current owner can `PATCH` this path. Include `X-Actor-ID`, `X-Company-ID` and `X-Company-Version` from the authenticated context and latest read. Send one or more of `name` (nonblank, up to 160 characters), `display_name` (160), `email` (120), `phone` (40) and `address` (500). Except for `name`, send `null` to clear a value. Omitted fields are unchanged. Unexpected fields fail validation.
 
-- Company is now the single organization boundary.
-- Each user must belong to exactly one company.
-- New onboarding and company-bootstrap flows enforce the single-company rule.
-- Legacy tenant-named tables and services remain in place as a compatibility layer while the domain language moves to company-centric APIs.
-- Runtime company switching is not supported.
-
-## Authorization
-
-- Global/shared APIs still use Sanctum token abilities from global `role_user` assignments:
-  - `users.read`
-  - `users.write`
-  - `roles.read`
-  - `roles.write`
-- Company-scoped business APIs resolve the current company from the authenticated user.
-- Company-scoped business APIs then enforce:
-  - company access (owner or active membership)
-  - company role permissions at request time
-- Company org-structure APIs use:
-  - `org_units.read`
-  - `org_units.write`
-- Legacy `X-Company-ID` and `X-Tenant-ID` headers are accepted only as compatibility hints. They must match the authenticated user's resolved company and cannot be used for switching.
-
-## Company Context Contract
-
-- Shared/auth/onboarding endpoints do not require company context.
-- Company-scoped endpoints resolve and attach these request attributes:
-  - `company_id`
-  - `company`
-  - `tenant_id`
-  - `tenant`
-- If the authenticated user has no assigned company, company-scoped routes return `404` with `Company context not found.`
-- If a compatibility header is malformed, company-scoped routes return `400`.
-- If a compatibility header tries to point at a different company, company-scoped routes return `409` because runtime switching is not supported.
-
-## Endpoints
-
-Current user and onboarding:
-- `GET /api/v1/me/onboarding-status`
-- `POST /api/v1/me/onboarding/company-setup`
-- `GET /api/v1/me/access`
-- `GET /api/me`
-
-Company reads:
-- `GET /api/v1/company` (current company snapshot)
-- `GET /api/v1/companies` (current company list for compatibility; resolves to a single company)
-- `GET /api/v1/companies/{company}`
-
-Settings:
-- `GET /api/v1/settings/user`
-- `PUT /api/v1/settings/user`
-- `GET /api/v1/settings/company`
-- `PUT /api/v1/settings/company`
-
-Users:
-- `GET /api/v1/users`
-- `GET /api/v1/users/stats`
-- `POST /api/v1/users`
-- `GET /api/v1/users/{user}`
-- `PUT /api/v1/users/{user}`
-- `PATCH /api/v1/users/{user}/status`
-- `DELETE /api/v1/users/{user}`
-
-Roles:
-- `GET /api/v1/roles`
-- `GET /api/v1/roles/stats`
-- `POST /api/v1/roles`
-- `GET /api/v1/roles/{role}`
-- `PUT /api/v1/roles/{role}`
-- `PATCH /api/v1/roles/{role}/status`
-- `DELETE /api/v1/roles/{role}`
-
-Organization units:
-- `GET /api/v1/org-units`
-- `GET /api/v1/org-units/stats`
-- `POST /api/v1/org-units`
-- `GET /api/v1/org-units/{orgUnit}`
-- `PUT /api/v1/org-units/{orgUnit}`
-- `PATCH /api/v1/org-units/{orgUnit}/status`
-- `DELETE /api/v1/org-units/{orgUnit}`
-
-Legacy compatibility routes:
-- `GET /api/v1/tenants`
-- `POST /api/v1/tenants`
-- `POST /api/v1/tenants/company-setup`
-- `GET /api/v1/tenants/{tenant}`
-
-## Onboarding and Company Bootstrap
-
-- `POST /api/v1/me/onboarding/company-setup` is the canonical initial setup flow.
-- It creates:
-  - the company master record
-  - the owner membership
-  - default company roles (`admin`, `accountant`, `viewer`)
-  - an optional default root org unit (`Head Office`)
-  - the initial fiscal year
-  - the generated accounting periods
-  - optional starter chart of accounts when requested
-- It does not create a dedicated tenant database.
-- `POST /api/v1/tenants` remains as a compatibility bootstrap path, but it still resolves to the same single-company onboarding rule.
-- Creating an additional company for the same user is no longer supported.
-
-## Audit Events
-
-This module records audit entries for:
-- `user.settings.updated`
-- `company.settings.updated`
-- `user.created`, `user.updated`, `user.activated`, `user.deactivated`, `user.deleted`
-- `role.created`, `role.updated`, `role.activated`, `role.deactivated`, `role.deleted`
-- `tenant.created`, `tenant_membership.created`, `tenant_membership.role_assigned`
-- `org_unit.created`, `org_unit.updated`, `org_unit.activated`, `org_unit.deactivated`, `org_unit.deleted`
-- `fiscal_year.created` during onboarding company setup
-
-Audit rows remain in the shared `audit_logs` table.
-Legacy storage still uses the `tenant_id` column, while company-aware flows also include `company_id` in audit metadata where applicable.
+A stale version returns `409`; reload before editing again. A context conflict also returns `409` with `X-Session-Changed: 1`; discard the form and reload the workspace. The write locks the owner and company, verifies scope again, and records only changed field names and audit metadata in the same transaction. Existing archived columns are not profile fields.

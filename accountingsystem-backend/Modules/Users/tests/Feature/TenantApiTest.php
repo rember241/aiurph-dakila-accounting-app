@@ -4,7 +4,6 @@ namespace Modules\Users\Tests\Feature;
 
 use App\Models\AuditLog;
 use App\Models\User;
-use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Modules\Accounting\Models\PeriodManagement\AccountingPeriod;
 use Modules\Accounting\Models\PeriodManagement\FiscalYear;
@@ -19,6 +18,17 @@ use Tests\TestCase;
 class TenantApiTest extends TestCase
 {
     use RefreshDatabase;
+
+    private function setupPayload(array $company): array
+    {
+        return [
+            'company' => $company + ['timezone' => 'Asia/Manila'],
+            'fiscal_year' => [
+                'name' => 'Fiscal Year 2026', 'code' => 'FY2026',
+                'start_date' => '2026-01-01', 'end_date' => '2026-12-31',
+            ],
+        ];
+    }
 
     public function test_authenticated_user_can_create_tenant_with_owner_membership_and_tenant_scoped_admin_role(): void
     {
@@ -66,21 +76,16 @@ class TenantApiTest extends TestCase
 
         Sanctum::actingAs($user, [], 'sanctum');
 
-        $response = $this->postJson('/api/v1/tenants', [
-            'name' => 'Acme Trading Co',
-            'timezone' => 'Asia/Manila',
-        ]);
+        $response = $this->postJson('/api/v1/me/onboarding/company-setup', $this->setupPayload(['name' => 'Acme Trading Co']));
 
         $response->assertCreated()
-            ->assertHeader('Deprecation', 'true')
-            ->assertHeader('X-Legacy-Contract', 'tenant')
-            ->assertJsonPath('data.name', 'Acme Trading Co')
-            ->assertJsonPath('data.slug', 'acme-trading-co')
-            ->assertJsonPath('data.status', 'active')
-            ->assertJsonPath('data.timezone', 'Asia/Manila')
-            ->assertJsonPath('data.owner.id', (string)$user->id)
-            ->assertJsonPath('data.owner_membership.user_id', (string)$user->id)
-            ->assertJsonPath('data.owner_membership.roles.0.key', 'admin');
+            ->assertJsonPath('data.tenant.name', 'Acme Trading Co')
+            ->assertJsonPath('data.tenant.slug', 'acme-trading-co')
+            ->assertJsonPath('data.tenant.status', 'active')
+            ->assertJsonPath('data.tenant.timezone', 'Asia/Manila')
+            ->assertJsonPath('data.tenant.owner.id', (string)$user->id)
+            ->assertJsonPath('data.tenant.owner_membership.user_id', (string)$user->id)
+            ->assertJsonPath('data.tenant.owner_membership.roles.0.key', 'admin');
 
         $tenant = Tenant::query()->where('slug', 'acme-trading-co')->firstOrFail();
         $membership = TenantMembership::query()
@@ -95,6 +100,7 @@ class TenantApiTest extends TestCase
 
         $this->assertCount(3, $tenantRoles);
         $this->assertTrue($tenantRoles->has('admin'));
+        $this->assertArrayNotHasKey('users', $tenantRoles['admin']->module_permissions);
         $this->assertTrue($tenantRoles->has('accountant'));
         $this->assertTrue($tenantRoles->has('viewer'));
         $this->assertTrue((bool)$tenantRoles['admin']->system_generated);
@@ -104,10 +110,9 @@ class TenantApiTest extends TestCase
         $this->assertFalse($membership->roles()->whereKey($tenantRoles['accountant']->id)->exists());
         $this->assertFalse($membership->roles()->whereKey($tenantRoles['viewer']->id)->exists());
 
-        $expectedYear = CarbonImmutable::now('Asia/Manila')->year;
         $fiscalYear = FiscalYear::query()
             ->where('tenant_id', $tenant->id)
-            ->where('code', sprintf('FY%d', $expectedYear))
+            ->where('code', 'FY2026')
             ->firstOrFail();
 
         $this->assertSame((string)$tenant->id, (string)$fiscalYear->tenant_id);
@@ -131,9 +136,6 @@ class TenantApiTest extends TestCase
             ->firstOrFail();
         $user->refresh();
 
-        $this->assertDatabaseMissing('tenant_databases', [
-            'tenant_id' => $tenant->id,
-        ]);
         $this->assertSame((string) $tenant->id, (string) $user->company_id);
         $this->assertSame((string) $rootOrgUnit->getKey(), (string) $user->primary_org_unit_id);
         $this->assertDatabaseHas('user_org_unit_assignments', [
@@ -195,7 +197,6 @@ class TenantApiTest extends TestCase
             ->firstOrFail();
 
         $this->assertSame((string)$tenant->id, $tenantCreatedAudit->after['tenant_id'] ?? null);
-        $this->assertFalse($tenantCreatedAudit->after['tenant_database_provisioning_requested'] ?? true);
         $this->assertSame((string)$membership->id, $tenantCreatedAudit->after['owner_membership_id'] ?? null);
         $this->assertSame('admin', $tenantCreatedAudit->after['owner_role_key'] ?? null);
         $this->assertSame((string)$tenant->id, $ownerRoleAssignedAudit->after['tenant_id'] ?? null);
@@ -207,9 +208,7 @@ class TenantApiTest extends TestCase
 
     public function test_guest_cannot_create_tenant(): void
     {
-        $response = $this->postJson('/api/v1/tenants', [
-            'name' => 'Guest Company',
-        ]);
+        $response = $this->postJson('/api/v1/me/onboarding/company-setup', $this->setupPayload(['name' => 'Guest Company']));
 
         $response->assertUnauthorized();
     }
@@ -228,10 +227,7 @@ class TenantApiTest extends TestCase
 
         Sanctum::actingAs($user, [], 'sanctum');
 
-        $response = $this->postJson('/api/v1/tenants', [
-            'name' => 'Second Company',
-            'timezone' => 'Asia/Manila',
-        ]);
+        $response = $this->postJson('/api/v1/me/onboarding/company-setup', $this->setupPayload(['name' => 'Second Company']));
 
         $response->assertStatus(422)
             ->assertJsonValidationErrors(['user']);
@@ -253,13 +249,13 @@ class TenantApiTest extends TestCase
 
         Sanctum::actingAs($user, [], 'sanctum');
 
-        $response = $this->postJson('/api/v1/tenants', [
+        $response = $this->postJson('/api/v1/me/onboarding/company-setup', $this->setupPayload([
             'name' => 'Another Tenant',
             'slug' => 'existing-tenant',
-        ]);
+        ]));
 
         $response->assertStatus(422)
-            ->assertJsonValidationErrors(['slug']);
+            ->assertJsonValidationErrors(['company.slug']);
     }
 
     public function test_index_returns_only_the_authenticated_users_current_company(): void

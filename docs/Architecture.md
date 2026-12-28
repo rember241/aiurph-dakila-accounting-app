@@ -7,14 +7,24 @@ The Next.js app sends browser requests through `/api/laravel` to the Laravel API
 | Area | Entry points | Responsibility |
 | --- | --- | --- |
 | IdentityAccess | `/api/login`, `/api/logout`, `/api/me` | Existing sign-in and session recovery |
-| Users | `/api/v1/me/access`, onboarding, `/users/roles` | Current company, membership and role infrastructure |
-| Accounting | `/home`, `/accounting/setup/*` | Dashboard, chart, defaults, funds, taxes, series and period management |
+| Users | `/api/v1/me/access`, onboarding, `/users/roles`, `/company/settings` | Current company, profile, membership and role infrastructure |
+| Accounting | `/home`, `/accounting/setup/*` | Dashboard, chart, funds, taxes, series and period management |
 | Accounting | `/accounting/transactions/journal-entries`, `/accounting/books/ledger` | Drafts, posting, voids, account activity and history |
 | Accounting | `/accounting/reports/*` | Trial balance, income statement, balance sheet, cash flow and Fund Overview |
 
 `modules_statuses.json` loads three modules. `config/module_availability.php` keeps the `free_accounting` profile and restricts permissions to identity, accounting, journals, periods and roles. Historical references to disabled modules protect linked journals. They do not grant access to those workflows. Free reports use posted accounting records alone.
 
-`Modules/Accounting/routes/api.php` is the API contract. Dashboard, General Ledger, Fund Overview and statements require `accounting.read`. Journal readers can also access setup options and individual fund activity. Opening the original journal requires `journal.read`. Updating defaults requires both `accounting.read` and `accounting.write` because the response includes all five assignments. Account choices and audit records belong to the active company.
+`Modules/Accounting/routes/api.php` is the API contract. Dashboard, General Ledger, Fund Overview and statements require `accounting.read`. Journal readers can also access setup options and individual fund activity. Opening the original journal requires `journal.read`. Account choices and audit records belong to the active company.
+
+### Current company
+
+`GET /api/v1/settings/company` requires `accounting.read`. It returns only current company identity and contact details, time zone, edit eligibility and a version. `PATCH` requires the current owner, actor and company headers, and `X-Company-Version` from the reviewed response. Only `name`, `display_name`, `email`, `phone` and `address` may change. A stale version returns 409. Updates lock the actor and company, recheck ownership and record changed field names in the same transaction. Omitted fields remain unchanged. New report headers reflect the saved profile; the journal and prior audits remain intact.
+
+### Archived data
+
+The starter chart creates accounts without assigning posting or receipt accounts. Free does not install or operate the former business modules or cheque workflows. Older databases may still have these tables and foreign keys. `JournalSourceLinks` shows only same-company links. When a command locks a company journal, even an archived reference with missing or inconsistent ownership blocks mutation. `DeleteFiscalYearHandler` checks historical activity, `Tax` checks archived line usage, and `ChartOfAccountsCommandService` guards against clearing old references. `InputVatAccounts` excludes conflicting legacy designations when their columns exist. These checks tolerate absent tables on a new installation. Period lock fields remain part of the historical period contract. Existing avatar and logo URLs can still be read at sign-in.
+
+The `org_units` table supports optional head-office creation during onboarding and existing role assignments. The user and membership tables support session status, role suspension and company access. Free filters disabled grants from both role responses and authorization. Role edits retain archived grants from storage subject to access-level limits. Global scope alone grants no actions. Historical migration filenames remain stable so an upgrade does not rerun a previously applied migration.
 
 ## Posting and concurrency
 

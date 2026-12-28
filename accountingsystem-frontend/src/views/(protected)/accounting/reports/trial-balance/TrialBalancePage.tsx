@@ -23,7 +23,7 @@ import { AppliedHeader, CurrencyReview, NoReportAccounts, ReportNotice, ReportSc
 import PrintableReportFrame from '@components/app/Accounting/PrintableReportFrame'
 import ReportSummaryCards from '@components/app/Accounting/ReportSummaryCards'
 
-function TrialBalance({ companyId, companyName, companySettings, accountsData }: ReportProps) {
+function TrialBalance({ companyId, companyName, accountsData }: ReportProps) {
   const [selectedDate, setSelectedDate] = useState<Dayjs | null>(dayjs())
   const [hasDateError, setHasDateError] = useState(false)
   const date = selectedDate?.isValid() && !hasDateError ? selectedDate : null
@@ -136,8 +136,7 @@ function TrialBalance({ companyId, companyName, companySettings, accountsData }:
           />
 
           <PrintableReportFrame
-            company={companySettings}
-            fallbackCompanyName={companyName}
+            companyName={companyName}
             documentTitle='Trial Balance'
             subtitle={dateText}
           >

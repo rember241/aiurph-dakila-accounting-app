@@ -8,10 +8,7 @@ import Chip from '@mui/material/Chip'
 import FormControl from '@mui/material/FormControl'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import FormHelperText from '@mui/material/FormHelperText'
-import InputLabel from '@mui/material/InputLabel'
-import MenuItem from '@mui/material/MenuItem'
 import Paper from '@mui/material/Paper'
-import Select from '@mui/material/Select'
 import Stack from '@mui/material/Stack'
 import Switch from '@mui/material/Switch'
 import ToggleButton from '@mui/material/ToggleButton'
@@ -29,10 +26,10 @@ import {
   type RoleFormValues,
   roleFormSchema
 } from '@/features/(protected)/users/roles/model/roles.schema'
-import type { RoleOrgUnitOption, RoleRecord } from '@/features/(protected)/users/roles/model/roles.types'
+import type { RoleRecord } from '@/features/(protected)/users/roles/model/roles.types'
 import {
   createEmptyRoleModulePermissions,
-  enforceScopePermissions,
+  normalizeRoleGrants,
   getEditableRoleActionKeysByAccessLevel,
   getRoleAccessPreset,
   ROLE_PERMISSION_MODULES
@@ -42,7 +39,6 @@ type RoleFormDrawerProps = {
   open: boolean
   mode: 'create' | 'edit'
   defaultRole: RoleRecord | null
-  orgUnitOptions: RoleOrgUnitOption[]
   isSubmitting?: boolean
   onClose: () => void
   onSubmit: (values: RoleFormSubmitValues) => void | Promise<void>
@@ -67,7 +63,6 @@ const basePreset = getRoleAccessPreset('', 'read')
 const baseDefaults: RoleFormValues = {
   name: '',
   key: '',
-  orgUnitId: '',
   status: 'enabled',
   accessLevel: 'read',
   permissionScope: basePreset.permissionScope,
@@ -80,7 +75,6 @@ function RoleFormDrawer({
   open,
   mode,
   defaultRole,
-  orgUnitOptions,
   isSubmitting,
   onClose,
   onSubmit
@@ -103,7 +97,6 @@ function RoleFormDrawer({
   const previousRoleKeyRef = useRef<string | null>(null)
 
   const accessLevel = watch('accessLevel')
-  const permissionScope = watch('permissionScope')
   const roleKey = watch('key')
   const modulePermissions = watch('modulePermissions')
 
@@ -140,15 +133,10 @@ function RoleFormDrawer({
   const showsLegacyOwnScopeNotice = mode === 'edit' && defaultRole?.rawPermissionScope === 'own'
 
   const applyAccessState = (
-    nextScope: RoleFormValues['permissionScope'],
     nextModulePermissions: RoleFormValues['modulePermissions'],
     nextAccessLevel: RoleFormValues['accessLevel']
   ) => {
-    const normalized = enforceScopePermissions(
-      nextScope,
-      cloneModulePermissions(nextModulePermissions),
-      nextAccessLevel
-    )
+    const normalized = normalizeRoleGrants(nextModulePermissions, nextAccessLevel)
 
     setValue('modulePermissions', normalized.modulePermissions, { shouldDirty: true, shouldValidate: true })
     setValue('permissions', normalized.permissions, { shouldDirty: true, shouldValidate: true })
@@ -169,19 +157,15 @@ function RoleFormDrawer({
       return
     }
 
-    const fallbackPreset = getRoleAccessPreset(defaultRole.key, defaultRole.accessLevel)
-
     previousRoleKeyRef.current = normalizeRoleKey(defaultRole.key)
 
     reset({
       name: defaultRole.name,
       key: defaultRole.key,
-      orgUnitId: defaultRole.orgUnit?.id ?? '',
       status: defaultRole.status,
       accessLevel: defaultRole.accessLevel,
-      permissionScope: defaultRole.permissionScope ?? fallbackPreset.permissionScope,
-      modulePermissions: cloneModulePermissions(defaultRole.modulePermissions ?? fallbackPreset.modulePermissions),
-      permissions: defaultRole.permissions.length ? [...defaultRole.permissions] : [...fallbackPreset.permissions],
+      permissionScope: defaultRole.permissionScope,
+      ...normalizeRoleGrants(defaultRole.modulePermissions, defaultRole.accessLevel),
       description: defaultRole.description
     })
   }, [defaultRole, open, reset])
@@ -212,7 +196,7 @@ function RoleFormDrawer({
   }, [accessLevel, mode, open, roleKey, setValue])
 
   const submit: SubmitHandler<RoleFormValues> = values => {
-    const normalized = enforceScopePermissions(values.permissionScope, values.modulePermissions, values.accessLevel)
+    const normalized = normalizeRoleGrants(values.modulePermissions, values.accessLevel)
 
     onSubmit(
       roleFormSchema.parse({
@@ -257,27 +241,7 @@ function RoleFormDrawer({
           }
         />
 
-        <Controller
-          name='orgUnitId'
-          control={control}
-          render={({ field }) => (
-            <FormControl fullWidth error={!!errors.orgUnitId}>
-              <InputLabel id='role-org-unit-label'>Org Unit Context</InputLabel>
-              <Select {...field} labelId='role-org-unit-label' label='Org Unit Context' disabled={isSubmitting}>
-                <MenuItem value=''>Company-wide</MenuItem>
-                {orgUnitOptions.map(orgUnit => (
-                  <MenuItem key={orgUnit.id} value={orgUnit.id}>
-                    {orgUnit.label}
-                  </MenuItem>
-                ))}
-              </Select>
-              <FormHelperText>
-                {errors.orgUnitId?.message ??
-                  'Optional. Link this role to a branch, department, team, or head office context.'}
-              </FormHelperText>
-            </FormControl>
-          )}
-        />
+        {defaultRole?.orgUnit && <Typography>Org unit: {defaultRole.orgUnit.name}</Typography>}
 
         <CustomTextField
           label='Description'
@@ -341,7 +305,7 @@ function RoleFormDrawer({
                         if (!checked) return
 
                         field.onChange('read')
-                        applyAccessState(permissionScope, normalizedModulePermissions, 'read')
+                        applyAccessState(normalizedModulePermissions, 'read')
                       }}
                     />
                   }
@@ -356,7 +320,7 @@ function RoleFormDrawer({
                         if (!checked) return
 
                         field.onChange('write')
-                        applyAccessState(permissionScope, normalizedModulePermissions, 'write')
+                        applyAccessState(normalizedModulePermissions, 'write')
                       }}
                     />
                   }
@@ -396,34 +360,22 @@ function RoleFormDrawer({
                     value={field.value}
                     exclusive
                     color='primary'
+                    disabled={isSubmitting || showsLegacyOwnScopeNotice}
                     onChange={(_, value: RoleFormValues['permissionScope'] | null) => {
                       if (!value) return
 
                       field.onChange(value)
-                      applyAccessState(value, normalizedModulePermissions, accessLevel)
                     }}
                   >
-                    <ToggleButton value='all'>All Pages</ToggleButton>
-                    <ToggleButton value='page'>Per Page</ToggleButton>
+                    <ToggleButton value='all'>Global</ToggleButton>
+                    <ToggleButton value='page'>{showsLegacyOwnScopeNotice ? 'Own' : 'Department'}</ToggleButton>
                   </ToggleButtonGroup>
                 </Stack>
               )}
             />
 
-            <Alert severity={permissionScope === 'all' ? 'success' : 'info'} icon={false} variant='standard'>
-              <Stack direction='row' spacing={2} alignItems='center'>
-                <Box component='i' className='bx-info-circle' sx={{ fontSize: 20 }} />
-
-                <Stack direction='row' spacing={2} alignItems='center'>
-                  {permissionScope === 'all'
-                    ? 'All enforced module permissions are active based on selected access level.'
-                    : 'Customize enforced module permissions per page.'}
-                </Stack>
-              </Stack>
-            </Alert>
-
             <Alert severity='info' variant='outlined'>
-              Assign access to accounting, journals, periods, and role administration for this company.
+              Scope does not grant permissions. Select the actions this role can perform.
             </Alert>
 
             <Stack direction='row' justifyContent='space-between' alignItems='center'>
@@ -459,7 +411,7 @@ function RoleFormDrawer({
                       <Stack direction='row' justifyContent='space-between' alignItems='center' spacing={2}>
                         <FormControlLabel
                           sx={{ m: 0 }}
-                          disabled={isSubmitting || permissionScope === 'all' || editableModuleActions.length === 0}
+                          disabled={isSubmitting || editableModuleActions.length === 0}
                           control={
                             <Checkbox
                               checked={isModuleFullySelected}
@@ -475,7 +427,7 @@ function RoleFormDrawer({
                                   ? [...preservedPendingActions, ...editableModuleActions]
                                   : preservedPendingActions
 
-                                applyAccessState(permissionScope, nextModules, accessLevel)
+                                applyAccessState(nextModules, accessLevel)
                               }}
                             />
                           }
@@ -516,7 +468,7 @@ function RoleFormDrawer({
                               alignItems: 'flex-start',
                               m: 0
                             }}
-                            disabled={isSubmitting || permissionScope === 'all'}
+                            disabled={isSubmitting}
                             control={
                               <Checkbox
                                 checked={isChecked}
@@ -530,7 +482,7 @@ function RoleFormDrawer({
                                       : [...current, action.key]
                                     : current.filter(item => item !== action.key)
 
-                                  applyAccessState(permissionScope, nextModules, accessLevel)
+                                  applyAccessState(nextModules, accessLevel)
                                 }}
                               />
                             }

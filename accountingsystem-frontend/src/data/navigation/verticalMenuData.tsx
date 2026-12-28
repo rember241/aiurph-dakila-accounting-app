@@ -31,12 +31,6 @@ const verticalMenuData = () => [
         requiredAbilities: [APP_ABILITIES.accountingRead]
       },
       {
-        label: 'Accounting Defaults',
-        href: '/accounting/setup/defaults',
-        icon: 'bx-list-check',
-        requiredAbilities: [APP_ABILITIES.accountingRead]
-      },
-      {
         label: 'Accounting Periods',
         href: '/accounting/setup/periods',
         icon: 'bx-calendar',
@@ -131,6 +125,12 @@ const verticalMenuData = () => [
     label: 'Administration',
     icon: 'bx-cog',
     children: [
+      {
+        label: 'Company Settings',
+        href: '/company/settings',
+        icon: 'bx-buildings',
+        requiredAbilities: [APP_ABILITIES.accountingRead]
+      },
       {
         label: 'Roles & Permissions',
         href: '/users/roles',

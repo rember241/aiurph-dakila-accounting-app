@@ -135,9 +135,6 @@ class CompanySetupApiTest extends TestCase
             ->where('code', 'FY2026')
             ->firstOrFail();
 
-        $this->assertDatabaseMissing('tenant_databases', [
-            'tenant_id' => $tenant->getKey(),
-        ]);
         $this->assertDatabaseMissing('audit_logs', [
             'action' => 'tenant_database.provisioning_requested',
             'tenant_id' => $tenant->getKey(),
@@ -197,7 +194,6 @@ class CompanySetupApiTest extends TestCase
             ->firstOrFail();
 
         $this->assertSame((string) $tenant->getKey(), $tenantCreatedAudit->after['tenant_id'] ?? null);
-        $this->assertFalse($tenantCreatedAudit->after['tenant_database_provisioning_requested'] ?? true);
         $this->assertSame((string) $membership->getKey(), $tenantCreatedAudit->after['owner_membership_id'] ?? null);
 
         $this->assertSame((string) $tenant->getKey(), $membershipCreatedAudit->after['tenant_id'] ?? null);
@@ -344,10 +340,6 @@ class CompanySetupApiTest extends TestCase
         $this->assertSame($originalCompany, $existingCompany->fresh()->getAttributes());
 
         $tenant = Tenant::query()->where('slug', 'starter-accounts-co')->firstOrFail();
-        $salesTaxPayableAccount = Account::query()
-            ->where('tenant_id', $tenant->getKey())
-            ->where('code', '2311')
-            ->firstOrFail();
 
         $this->assertSame(
             101,
@@ -386,21 +378,14 @@ class CompanySetupApiTest extends TestCase
             'status' => 'active',
             'is_posting' => true,
         ]);
-        foreach ([
-            'default_accounts_receivable_account_id' => '1310',
-            'default_sales_income_account_id' => '4110',
-            'default_inventory_asset_account_id' => '1410',
-            'default_cogs_account_id' => '5111',
-            'default_cash_receipt_account_id' => '1110',
-            'default_check_receipt_account_id' => '1210',
-            'default_bank_receipt_account_id' => '1210',
-            'default_online_receipt_account_id' => '1230',
-        ] as $column => $code) {
-            $account = Account::query()->where('tenant_id', $tenant->getKey())->where('code', $code)->firstOrFail();
-            $this->assertTrue((bool) $account->is_posting);
-            $this->assertSame((string) $account->getKey(), (string) $tenant->{$column});
+        foreach (['1310', '4110', '1410', '5111', '1110', '1210', '1230'] as $code) {
+            $this->assertDatabaseHas('accounts', [
+                'tenant_id' => $tenant->getKey(), 'code' => $code, 'is_posting' => true,
+            ]);
         }
-        $this->assertSame((string) $salesTaxPayableAccount->getKey(), (string) $tenant->default_sales_tax_payable_account_id);
+        foreach (['tenant', 'company'] as $key) {
+            $this->assertSame([], preg_grep('/^(default_|document_|invoice_|logo_)/', array_keys($response->json("data.$key"))));
+        }
     }
 
     public function test_user_with_an_active_membership_cannot_complete_company_setup_again(): void
@@ -470,7 +455,7 @@ class CompanySetupApiTest extends TestCase
 
         $initialResponse->assertCreated();
 
-        $response = $this->postJson('/api/v1/tenants/company-setup', [
+        $response = $this->postJson('/api/v1/me/onboarding/company-setup', [
             'company' => [
                 'name' => 'Expansion Workspace Co',
                 'timezone' => 'Asia/Manila',
@@ -487,8 +472,6 @@ class CompanySetupApiTest extends TestCase
         ]);
 
         $response->assertStatus(422)
-            ->assertHeader('Deprecation', 'true')
-            ->assertHeader('X-Replacement-Path', '/api/v1/me/onboarding/company-setup')
             ->assertJsonValidationErrors(['user']);
 
         $this->assertSame(1, Tenant::query()->count());
@@ -517,7 +500,7 @@ class CompanySetupApiTest extends TestCase
 
         Sanctum::actingAs($member, [], 'sanctum');
 
-        $response = $this->postJson('/api/v1/tenants/company-setup', [
+        $response = $this->postJson('/api/v1/me/onboarding/company-setup', [
             'company' => [
                 'name' => 'Unauthorized Expansion Co',
                 'timezone' => 'Asia/Manila',

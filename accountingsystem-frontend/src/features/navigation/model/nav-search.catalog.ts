@@ -23,12 +23,22 @@ export const NAV_SEARCH_CATALOG: NavSearchEntry[] = [
     requiredAbilities: [APP_ABILITIES.accountingRead]
   },
   {
+    id: 'company-settings',
+    label: 'Company Settings',
+    description: 'Review the current company name, contact details and time zone.',
+    href: '/company/settings',
+    icon: 'bx-buildings',
+    section: 'Administration',
+    keywords: ['profile', 'address', 'phone', 'email', 'timezone', 'display name'],
+    requiredAbilities: [APP_ABILITIES.accountingRead]
+  },
+  {
     id: 'roles',
     label: 'Roles & Permissions',
     description: 'Manage company role permissions.',
     href: '/users/roles',
     icon: 'bx-shield',
-    section: 'Users',
+    section: 'Administration',
     keywords: ['roles', 'permissions'],
     requiredAbilities: [APP_ABILITIES.rolesRead]
   },
@@ -53,16 +63,6 @@ export const NAV_SEARCH_CATALOG: NavSearchEntry[] = [
     section: 'Accounting',
     keywords: ['series', 'numbering', 'sequence', 'journal number', 'prefix'],
     requiredAbilities: [APP_ABILITIES.accountingRead, APP_ABILITIES.journalRead]
-  },
-  {
-    id: 'accounting-defaults',
-    label: 'Accounting Defaults',
-    description: 'Review the default posting accounts for this company.',
-    href: '/accounting/setup/defaults',
-    icon: 'bx-list-check',
-    section: 'Accounting',
-    keywords: ['default', 'posting', 'account'],
-    requiredAbilities: [APP_ABILITIES.accountingRead]
   },
   {
     id: 'accounting-fund-sources',

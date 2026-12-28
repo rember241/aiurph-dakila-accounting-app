@@ -1,9 +1,6 @@
 import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
 import Divider from '@mui/material/Divider'
-import List from '@mui/material/List'
-import ListItem from '@mui/material/ListItem'
-import ListItemText from '@mui/material/ListItemText'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 
@@ -39,7 +36,7 @@ function RoleDetailsPanel({ open, role, onClose }: RoleDetailsPanelProps) {
       onClose={onClose}
       width={430}
       title='Role Details'
-      subtitle='Role profile and assigned users'
+      subtitle='Role profile and permissions'
     >
       {role ? (
         <Stack spacing={3} sx={{ p: 5 }}>
@@ -69,7 +66,7 @@ function RoleDetailsPanel({ open, role, onClose }: RoleDetailsPanelProps) {
           <Stack spacing={2}>
             <Field label='Role Key' value={role.key} />
             <Field label='Org Unit Context' value={getRoleOrgUnitLabel(role)} />
-            <Field label='Permission Scope' value={role.permissionScope === 'all' ? 'All Pages' : 'Per Page'} />
+            <Field label='Permission Scope' value={role.rawPermissionScope} />
             <Field label='Last Updated' value={new Date(role.lastUpdated).toLocaleString()} />
             <Field label='Member Count' value={String(role.membersCount)} />
           </Stack>
@@ -114,26 +111,6 @@ function RoleDetailsPanel({ open, role, onClose }: RoleDetailsPanelProps) {
             </Stack>
           </Box>
 
-          <Divider />
-
-          <Box>
-            <Typography variant='subtitle2' sx={{ mb: 1 }}>
-              Default Users
-            </Typography>
-            {role.members.length ? (
-              <List dense disablePadding>
-                {role.members.map(member => (
-                  <ListItem key={member.id} disablePadding sx={{ py: 0.8 }}>
-                    <ListItemText primary={member.fullName} secondary={member.email} />
-                  </ListItem>
-                ))}
-              </List>
-            ) : (
-              <Typography variant='body2' color='text.secondary'>
-                No default users assigned.
-              </Typography>
-            )}
-          </Box>
         </Stack>
       ) : (
         <Box sx={{ p: 5 }}>

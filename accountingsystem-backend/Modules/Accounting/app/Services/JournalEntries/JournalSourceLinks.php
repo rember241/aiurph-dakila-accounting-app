@@ -4,6 +4,7 @@ namespace Modules\Accounting\Services\JournalEntries;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Modules\Accounting\Models\JournalEntries\JournalEntry;
 
 /** Existing source links are evidence, never an instruction to change the original document. */
 final class JournalSourceLinks
@@ -17,8 +18,23 @@ final class JournalSourceLinks
         'purchase_receipts' => ['journal_entry_id', 'reversal_journal_entry_id'],
     ];
 
-    /** @return array<string, true> Linked IDs within one page or one locked command target. */
+    /** @return array<string, true> Confirmed links for a page in the current company. */
     public static function linked(string $company, array $ids): array
+    {
+        return self::references($company, $ids);
+    }
+
+    /**
+     * The command has already locked a journal in the current company. Even
+     * an unscoped or inconsistent archived reference to its unique ID must
+     * block a change, without exposing the source or its owner to the reader.
+     */
+    public static function protects(JournalEntry $locked): bool
+    {
+        return self::references(null, [$locked->getKey()]) !== [];
+    }
+
+    private static function references(?string $company, array $ids): array
     {
         if (! $ids) {
             return [];
@@ -29,11 +45,12 @@ final class JournalSourceLinks
             // The catalog returns [] for a missing table. Older installations
             // can also predate reversal links, so check each column separately.
             $columns = Schema::getColumnListing($table);
-            if (! in_array('company_id', $columns, true)) {
+            if ($company !== null && ! in_array('company_id', $columns, true)) {
                 continue;
             }
             foreach (array_intersect($fields, $columns) as $field) {
-                $source = DB::table($table)->where('company_id', $company)
+                $source = DB::table($table)
+                    ->when($company !== null, fn ($q) => $q->where('company_id', $company))
                     ->whereIn($field, $ids)->select("$field as entry_id");
                 $links = $links ? $links->unionAll($source) : $source;
             }

@@ -7,7 +7,7 @@ import Stack from '@mui/material/Stack'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 
-import { getOrgUnitTypeLabel } from '@/features/(protected)/users/company-structure/model/company-structure.types'
+import { getOrgUnitTypeLabel } from '@/features/(protected)/users/shared/model/org-unit'
 import {
   canDeleteRole,
   canEditRole,

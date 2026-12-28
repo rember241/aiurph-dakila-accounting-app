@@ -36,12 +36,6 @@ class User extends Authenticatable
         'department',
         'access_level',
         'avatar_url',
-        'avatar_path',
-        'avatar_mime',
-        'avatar_size',
-        'avatar_width',
-        'avatar_height',
-        'avatar_updated_at',
         'last_active_at',
         'company_id',
         'primary_org_unit_id',
@@ -68,9 +62,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'last_active_at' => 'datetime',
-            'avatar_size' => 'integer',
-            'avatar_width' => 'integer',
-            'avatar_height' => 'integer',
+            // Existing sessions may still display a previously uploaded avatar.
             'avatar_updated_at' => 'datetime',
         ];
     }

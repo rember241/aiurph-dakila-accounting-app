@@ -7,9 +7,6 @@ use Modules\Accounting\Http\Controllers\Api\BalanceSheet\BalanceSheetController;
 use Modules\Accounting\Http\Controllers\Api\CashFlow\CashFlowController;
 use Modules\Accounting\Http\Controllers\Api\ChartOfAccounts\ChartOfAccountsController;
 use Modules\Accounting\Http\Controllers\Api\ChartOfAccounts\ChartOfAccountsLookupController;
-use Modules\Accounting\Http\Controllers\Api\Cheques\ChequeBookController;
-use Modules\Accounting\Http\Controllers\Api\Cheques\ChequeDisbursementController;
-use Modules\Accounting\Http\Controllers\Api\Cheques\ChequeTemplateController;
 use Modules\Accounting\Http\Controllers\Api\FundSources\FundOverviewController;
 use Modules\Accounting\Http\Controllers\Api\FundSources\FundSourceController;
 use Modules\Accounting\Http\Controllers\Api\GeneralLedger\GeneralLedgerController;
@@ -18,7 +15,6 @@ use Modules\Accounting\Http\Controllers\Api\JournalEntries\JournalEntryControlle
 use Modules\Accounting\Http\Controllers\Api\JournalEntries\JournalNumberController;
 use Modules\Accounting\Http\Controllers\Api\PeriodManagement\AccountingPeriodController;
 use Modules\Accounting\Http\Controllers\Api\PeriodManagement\FiscalYearController;
-use Modules\Accounting\Http\Controllers\Api\Settings\AccountingDefaultsController;
 use Modules\Accounting\Http\Controllers\Api\Taxes\TaxController;
 use Modules\Accounting\Http\Controllers\Api\TrialBalance\TrialBalanceController;
 use Modules\Accounting\Http\Middleware\EnsureReportableLedger;
@@ -43,11 +39,6 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
     Route::middleware(['company.context', 'company.access'])->group(function () {
         // Company-scoped accounting setup and ledgers. These endpoints assume
         // `company.context` already resolved the single company for the user.
-        Route::get('accounting/settings/defaults', [AccountingDefaultsController::class, 'index'])->middleware(['company.ability:accounting.read', FinancialReadSnapshot::class]);
-        // A successful PATCH returns the full set of defaults, including unchanged accounts.
-        Route::patch('accounting/settings/defaults', [AccountingDefaultsController::class, 'update'])
-            ->middleware(['company.ability:accounting.read', 'company.ability:accounting.write']);
-
         Route::get('accounts/code-preview', [ChartOfAccountsController::class, 'previewCode'])->middleware('company.ability:accounting.create');
         Route::get('accounts/stats', [ChartOfAccountsController::class, 'stats'])->middleware('company.ability:accounting.read');
         Route::get('accounts', [ChartOfAccountsController::class, 'index'])->middleware('company.ability:accounting.read,journal.read');
@@ -86,22 +77,6 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
             ->whereUuid('journalEntry')->middleware('company.ability:journal.write,accounting.write');
         Route::patch('journal-entries/{journalEntry}/post', [JournalEntryController::class, 'postEntry'])->middleware('company.ability:journal.write,accounting.write');
         Route::patch('journal-entries/{journalEntry}/void', [JournalEntryController::class, 'voidEntry'])->middleware('company.ability:journal.write,accounting.write');
-
-        if (config('module_availability.cheque_disbursements_enabled', false)) {
-            Route::get('cheque-books', [ChequeBookController::class, 'index'])->middleware('company.ability:accounting.read,journal.read');
-            Route::post('cheque-books', [ChequeBookController::class, 'store'])->middleware('company.ability:accounting.create');
-            Route::get('cheque-templates', [ChequeTemplateController::class, 'index'])->middleware('company.ability:accounting.read,journal.read');
-            Route::post('cheque-templates', [ChequeTemplateController::class, 'store'])->middleware('company.ability:accounting.create');
-
-            Route::get('cheque-disbursements', [ChequeDisbursementController::class, 'index'])->middleware('company.ability:journal.read');
-            Route::post('cheque-disbursements', [ChequeDisbursementController::class, 'store'])->middleware('company.ability:journal.create,accounting.write');
-            Route::get('cheque-disbursements/{cheque}', [ChequeDisbursementController::class, 'show'])->middleware('company.ability:journal.read');
-            Route::post('cheque-disbursements/{cheque}/approve', [ChequeDisbursementController::class, 'approve'])->middleware('company.ability:journal.write,accounting.write');
-            Route::post('cheque-disbursements/{cheque}/print', [ChequeDisbursementController::class, 'print'])->middleware('company.ability:journal.write,accounting.write');
-            Route::post('cheque-disbursements/{cheque}/post', [ChequeDisbursementController::class, 'post'])->middleware('company.ability:journal.write,accounting.write');
-            Route::post('cheque-disbursements/{cheque}/spoil', [ChequeDisbursementController::class, 'spoil'])->middleware('company.ability:journal.write,accounting.write');
-            Route::post('cheque-disbursements/{cheque}/void', [ChequeDisbursementController::class, 'void'])->middleware('company.ability:journal.write,accounting.write');
-        }
 
         Route::middleware(['company.ability:accounting.read', FinancialReadSnapshot::class])->group(function () {
             Route::middleware(EnsureReportableLedger::class.':date_to')->group(function () {

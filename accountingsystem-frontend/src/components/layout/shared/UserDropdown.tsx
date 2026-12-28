@@ -2,7 +2,6 @@
 
 // React Imports
 import { useRef, useState } from 'react'
-import type { MouseEvent } from 'react'
 
 // Next Imports
 import { useRouter } from 'next/navigation'
@@ -10,11 +9,9 @@ import { useRouter } from 'next/navigation'
 // MUI Imports
 import { styled } from '@mui/material/styles'
 import Badge from '@mui/material/Badge'
-import Popper from '@mui/material/Popper'
-import Fade from '@mui/material/Fade'
-import Paper from '@mui/material/Paper'
-import ClickAwayListener from '@mui/material/ClickAwayListener'
-import MenuList from '@mui/material/MenuList'
+import IconButton from '@mui/material/IconButton'
+import Menu from '@mui/material/Menu'
+import ListSubheader from '@mui/material/ListSubheader'
 import Typography from '@mui/material/Typography'
 import Divider from '@mui/material/Divider'
 import MenuItem from '@mui/material/MenuItem'
@@ -47,32 +44,17 @@ const UserDropdown = () => {
   const access = useCurrentTenantAccess()
   const name = data?.user?.name ?? 'User'
   const email = data?.user?.email ?? ''
+  const companyName = data?.user?.company?.name
   const avatarUrl = data?.user?.avatar_url ?? undefined
   const canManageRoles = access.can(APP_ABILITIES.rolesRead)
 
   // Refs
-  const anchorRef = useRef<HTMLDivElement>(null)
+  const anchorRef = useRef<HTMLButtonElement>(null)
 
   // Hooks
   const router = useRouter()
 
   const { settings } = useSettings()
-
-  const handleDropdownOpen = () => {
-    !open ? setOpen(true) : setOpen(false)
-  }
-
-  const handleDropdownClose = (event?: MouseEvent<HTMLLIElement> | (MouseEvent | TouchEvent), url?: string) => {
-    if (url) {
-      router.push(url)
-    }
-
-    if (anchorRef.current && anchorRef.current.contains(event?.target as HTMLElement)) {
-      return
-    }
-
-    setOpen(false)
-  }
 
   const handleUserLogout = () => {
     // Route through a server-side logout endpoint so the redirect and
@@ -82,70 +64,83 @@ const UserDropdown = () => {
 
   return (
     <>
-      <Badge
-        ref={anchorRef}
-        overlap='circular'
-        badgeContent={<BadgeContentSpan onClick={handleDropdownOpen} />}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-        className='mis-2.5'
-      >
-        <CustomAvatar
-          ref={anchorRef}
-          alt={name}
-          src={avatarUrl}
-          onClick={handleDropdownOpen}
-          className='cursor-pointer'
+      {companyName && (
+        <Typography
+          variant='body2'
+          noWrap
+          title={companyName}
+          sx={{ display: { xs: 'none', md: 'block' }, maxWidth: '18vw', fontWeight: 600 }}
         >
-          {name.charAt(0).toUpperCase() || 'U'}
-        </CustomAvatar>
-      </Badge>
-      <Popper
-        open={open}
-        transition
-        disablePortal
-        placement='bottom-end'
-        anchorEl={anchorRef.current}
-        className='min-is-[240px] !mbs-4 z-[1]'
+          {companyName}
+        </Typography>
+      )}
+      <IconButton
+        ref={anchorRef}
+        aria-label='Account menu'
+        aria-haspopup='menu'
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className='mis-2.5'
+        sx={{ p: 0.5 }}
       >
-        {({ TransitionProps, placement }) => (
-          <Fade
-            {...TransitionProps}
-            style={{
-              transformOrigin: placement === 'bottom-end' ? 'right top' : 'left top'
+        <Badge
+          overlap='circular'
+          badgeContent={<BadgeContentSpan />}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        >
+          <CustomAvatar alt={name} src={avatarUrl}>
+            {name.charAt(0).toUpperCase() || 'U'}
+          </CustomAvatar>
+        </Badge>
+      </IconButton>
+      <Menu
+        open={open}
+        onClose={() => setOpen(false)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        anchorEl={anchorRef.current}
+        slotProps={{
+          list: { 'aria-label': 'Account menu' },
+          paper: {
+            className: settings.skin === 'bordered' ? 'border shadow-none' : 'shadow-lg',
+            sx: { minWidth: 240, mt: 2 }
+          }
+        }}
+      >
+        <ListSubheader disableSticky className='flex items-center plb-2 pli-5 gap-2' role='presentation'>
+          <CustomAvatar size={40} alt={name} src={avatarUrl}>
+            {name.charAt(0).toUpperCase() || 'U'}
+          </CustomAvatar>
+          <div className='flex items-start flex-col'>
+            <Typography variant='h6'>{name}</Typography>
+            <Typography variant='body2' color='text.secondary' sx={{ overflowWrap: 'anywhere' }}>
+              {email}
+            </Typography>
+            {companyName && (
+              <Typography variant='body2' sx={{ maxWidth: 'min(58vw, 240px)', overflowWrap: 'anywhere' }}>
+                {companyName}
+              </Typography>
+            )}
+          </div>
+        </ListSubheader>
+        <Divider component='li' className='mlb-1' />
+        {canManageRoles ? (
+          <MenuItem
+            className='gap-3'
+            onClick={() => {
+              setOpen(false)
+              router.push('/users/roles')
             }}
           >
-            <Paper className={settings.skin === 'bordered' ? 'border shadow-none' : 'shadow-lg'}>
-              <ClickAwayListener onClickAway={e => handleDropdownClose(e as MouseEvent | TouchEvent)}>
-                <MenuList>
-                  <div className='flex items-center plb-2 pli-5 gap-2' tabIndex={-1}>
-                    <CustomAvatar size={40} alt={name} src={avatarUrl}>
-                      {name.charAt(0).toUpperCase() || 'U'}
-                    </CustomAvatar>
-                    <div className='flex items-start flex-col'>
-                      <Typography variant='h6'>{name}</Typography>
-                      <Typography variant='body2' color='text.disabled'>
-                        {email}
-                      </Typography>
-                    </div>
-                  </div>
-                  <Divider className='mlb-1' />
-                  {canManageRoles ? (
-                    <MenuItem className='gap-3' onClick={e => handleDropdownClose(e, '/users/roles')}>
-                      <i className='bx-shield' />
-                      <Typography color='text.primary'>Roles & Permissions</Typography>
-                    </MenuItem>
-                  ) : null}
-                  <Divider className='mlb-1' />
-                  <MenuItem className='gap-3' onClick={handleUserLogout}>
-                    <i className='bx-power-off' />
-                    <Typography color='text.primary'>Logout</Typography>
-                  </MenuItem>
-                </MenuList>
-              </ClickAwayListener>
-            </Paper>
-          </Fade>
-        )}
-      </Popper>
+            <i className='bx-shield' />
+            <Typography color='text.primary'>Roles & Permissions</Typography>
+          </MenuItem>
+        ) : null}
+        <MenuItem className='gap-3' onClick={handleUserLogout}>
+          <i className='bx-power-off' />
+          <Typography color='text.primary'>Logout</Typography>
+        </MenuItem>
+      </Menu>
     </>
   )
 }

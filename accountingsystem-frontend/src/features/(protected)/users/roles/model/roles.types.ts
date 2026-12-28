@@ -6,7 +6,7 @@ import type {
 import type {
   OrgUnitStatus,
   OrgUnitType
-} from '@/features/(protected)/users/company-structure/model/company-structure.types'
+} from '@/features/(protected)/users/shared/model/org-unit'
 
 export const ROLE_STATUSES = ['enabled', 'disabled'] as const
 export const ROLE_ACCESS_LEVELS = ['read', 'write'] as const
@@ -18,12 +18,6 @@ export type RoleAccessLevel = (typeof ROLE_ACCESS_LEVELS)[number]
 export type RoleSortField = (typeof ROLE_SORT_FIELDS)[number]
 export type RoleSortDirection = (typeof ROLE_SORT_DIRECTIONS)[number]
 export type RoleRawPermissionScope = 'global' | 'department' | 'own'
-
-export type RoleMember = {
-  id: string
-  fullName: string
-  email: string
-}
 
 export type RoleOrgUnitSummary = {
   id: string
@@ -53,11 +47,9 @@ export type RoleRecord = {
   permissionScope: RolePermissionScope
   rawPermissionScope: RoleRawPermissionScope
   modulePermissions: RoleModulePermissions
-  rawModulePermissions: Record<string, PermissionKey[]>
   permissions: PermissionKey[]
   description: string
   membersCount: number
-  members: RoleMember[]
   createdAt: string
   lastUpdated: string
 }

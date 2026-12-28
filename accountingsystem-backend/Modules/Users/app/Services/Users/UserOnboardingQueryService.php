@@ -85,11 +85,6 @@ final class UserOnboardingQueryService
         return $this->status($user)['needs_onboarding'];
     }
 
-    public function canCreateAdditionalCompany(User $user): bool
-    {
-        return false;
-    }
-
     /**
      * Check whether the user already owns a company.
      */

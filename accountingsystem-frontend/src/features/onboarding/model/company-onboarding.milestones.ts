@@ -38,7 +38,7 @@ export const companyOnboardingMilestones: OnboardingMilestone[] = [
     description: 'Set up the initial head office unit so your company structure starts with the right root node.',
     iconClassName: 'bx bx-sitemap',
     status: 'included',
-    tags: ['Required now', 'Root org unit', 'Expandable later'],
+    tags: ['Optional', 'Head office'],
     fields: ['createRootOrgUnit', 'rootOrgUnitName']
   },
   {
@@ -72,16 +72,6 @@ export const companyOnboardingMilestones: OnboardingMilestone[] = [
     iconClassName: 'bx bx-check-shield',
     status: 'automated',
     tags: ['Final review', 'Company ready', 'Access prepared']
-  },
-  {
-    id: 'controls-and-tax',
-    kind: 'future',
-    phase: 'Next phase',
-    title: 'Controls and compliance',
-    description: 'Extend setup later with deeper org units, tax settings, approval policies, and access controls.',
-    iconClassName: 'bx bx-check-shield',
-    status: 'planned',
-    tags: ['Scalable next', 'Tax setup', 'Approval controls']
   }
 ]
 

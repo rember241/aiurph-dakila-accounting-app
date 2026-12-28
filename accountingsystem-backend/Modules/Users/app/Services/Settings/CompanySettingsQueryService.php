@@ -6,38 +6,28 @@ use App\Models\User;
 use Modules\Users\Models\Company;
 use Modules\Users\Services\Companies\CompanyContextService;
 
-/**
- * Resolves current-company settings reads.
- */
 final class CompanySettingsQueryService
 {
-    public function __construct(
-        private readonly CompanyContextService $companyContextService
-    ) {
+    public const EDITABLE = ['name', 'display_name', 'email', 'phone', 'address'];
+
+    public function __construct(private readonly CompanyContextService $context) {}
+
+    /** @return array<string, mixed> */
+    public function profile(User $actor, Company $company): array
+    {
+        return [
+            ...$company->only(['id', ...self::EDITABLE, 'timezone']),
+            'version' => self::version($company),
+            'can_edit' => $this->context->userHasFullAccess($actor, $company),
+        ];
     }
 
-    public function current(User $user): ?Company
+    public static function version(Company $company): string
     {
-        $company = $this->companyContextService->resolveCurrentCompany($user);
-        if (!$company instanceof Company) {
-            return null;
-        }
-
-        $account = static fn ($query) => $query->where('company_id', $company->getKey())
-            ->select(['id', 'company_id', 'code', 'name', 'type', 'status', 'is_posting']);
-
-        return Company::query()
-            ->with([
-                'owner:id,name,email',
-                'defaultAccountsReceivableAccount' => $account,
-                'defaultSalesIncomeAccount' => $account,
-                'defaultInventoryAssetAccount' => $account,
-                'defaultCogsAccount' => $account,
-                'defaultSalesTaxPayableAccount' => $account,
-                'defaultCheckReceiptAccount' => $account,
-                'defaultBankReceiptAccount' => $account,
-                'defaultOnlineReceiptAccount' => $account,
-            ])
-            ->find($company->getKey());
+        // A timestamp alone misses concurrent edits within the same second.
+        return hash('sha256', json_encode(
+            $company->only(['id', ...self::EDITABLE, 'timezone', 'updated_at']),
+            JSON_THROW_ON_ERROR
+        ));
     }
 }

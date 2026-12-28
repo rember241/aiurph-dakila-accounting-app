@@ -47,12 +47,12 @@ import {
   buildSlugPreview,
   buildTimezoneOptions,
   resolveLocalTimezone
-} from '@/features/(protected)/users/tenants/utils/tenant-form'
+} from '@/features/onboarding/model/company-profile'
 import {
   CURRENT_TENANT_COOKIE,
   CURRENT_TENANT_COOKIE_MAX_AGE
 } from '@/features/(protected)/users/tenants/model/current-tenant.schema'
-import { getOrgUnitTypeLabel } from '@/features/(protected)/users/company-structure/model/company-structure.types'
+import { getOrgUnitTypeLabel } from '@/features/(protected)/users/shared/model/org-unit'
 
 import type {
   CompanyOnboardingApiFieldErrors,
@@ -527,7 +527,7 @@ function CompanyOnboardingPage() {
                           Company structure
                         </Typography>
                         <Typography variant='caption' color='text.secondary'>
-                          Start with a head office unit you can expand into branches, departments, and teams later.
+                          Choose whether to create a head office.
                         </Typography>
                       </Box>
 
@@ -564,8 +564,7 @@ function CompanyOnboardingPage() {
 
               <Paper variant='outlined' sx={{ p: 2.5, bgcolor: 'background.paper' }}>
                 <Typography variant='body2' color='text.secondary'>
-                  You can expand the structure with branches, departments, teams, and more users after the company is
-                  created.
+                  You can review the company name and contact details in Company Settings after setup.
                 </Typography>
               </Paper>
             </Stack>
@@ -735,8 +734,7 @@ function CompanyOnboardingPage() {
                             Set up your initial company structure
                           </Typography>
                           <Typography variant='body2' color='text.secondary'>
-                            Start your company structure with a root head office unit so roles, users, and reporting
-                            lines have a home from day one.
+                            Choose whether to record a head office for your company.
                           </Typography>
                         </Stack>
 
@@ -749,8 +747,8 @@ function CompanyOnboardingPage() {
                             },
                             {
                               value: false,
-                              title: 'Skip for now',
-                              description: 'Create company structure later from the Company Structure workspace.'
+                              title: 'Skip head office',
+                              description: 'Create the company without a head office.'
                             }
                           ].map(option => {
                             const selected = field.value === option.value
@@ -805,7 +803,7 @@ function CompanyOnboardingPage() {
                                       <Chip
                                         color={option.value ? 'primary' : 'secondary'}
                                         variant='tonal'
-                                        label={option.value ? 'Recommended' : 'Set up later'}
+                                        label={option.value ? 'Recommended' : 'Optional'}
                                         sx={{ width: 'fit-content' }}
                                       />
                                     </Stack>
@@ -851,8 +849,7 @@ function CompanyOnboardingPage() {
                             </Typography>
                           </Typography>
                           <Typography variant='caption' color='text.secondary'>
-                            This creates the root unit for your structure. You can add branches, departments, and teams
-                            after launch.
+                            This will be the head office for your company.
                           </Typography>
                         </Stack>
                       </Paper>
@@ -861,11 +858,10 @@ function CompanyOnboardingPage() {
                     <Paper variant='outlined' sx={{ p: 2.5, bgcolor: 'action.hover' }}>
                       <Stack spacing={1}>
                         <Typography variant='body2' fontWeight={600}>
-                          Structure setup skipped for now
+                          Structure setup skipped
                         </Typography>
                         <Typography variant='body2' color='text.secondary'>
-                          Your company will be created without a root org unit. You can build the structure later from
-                          the Company Structure workspace.
+                          Your company will be created without a head office.
                         </Typography>
                       </Stack>
                     </Paper>
@@ -1091,7 +1087,7 @@ function CompanyOnboardingPage() {
                           </Typography>
                           <Typography variant='body2' fontWeight={600}>
                             {createdRootOrgUnit?.name ??
-                              (createRootOrgUnit ? rootOrgUnitName || defaultRootOrgUnitName : 'Skipped for now')}
+                              (createRootOrgUnit ? rootOrgUnitName || defaultRootOrgUnitName : 'Skipped')}
                           </Typography>
                           <Typography variant='caption' color='text.secondary'>
                             {createdRootOrgUnit
@@ -1161,7 +1157,7 @@ function CompanyOnboardingPage() {
 
               <Stack spacing={1.5}>
                 <Typography variant='caption' color='text.secondary'>
-                  You can review and update these settings later from Company Settings, Company Structure, and Setup.
+                  Review your company profile in Company Settings and your accounts in Accounting Setup.
                 </Typography>
 
                 <Stack

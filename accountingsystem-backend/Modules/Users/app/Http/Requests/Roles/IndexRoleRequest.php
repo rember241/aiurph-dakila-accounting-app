@@ -26,7 +26,8 @@ class IndexRoleRequest extends FormRequest
             'tenant_id' => ['nullable', 'uuid', Rule::exists('tenants', 'id')],
             'status' => ['nullable', 'string', Rule::in(RoleStatus::values())],
             'department' => ['nullable', 'string', 'max:120'],
-            'org_unit_id' => ['nullable', 'uuid', Rule::exists('org_units', 'id')],
+            'org_unit_id' => ['nullable', 'uuid', Rule::exists('org_units', 'id')
+                ->where('company_id', $this->attributes->get('company_id'))],
             'perPage' => ['nullable', 'integer', 'min:5', 'max:100'],
             'sortField' => ['nullable', 'string', Rule::in(['name', 'key', 'status', 'department', 'updated_at', 'created_at'])],
             'sortDir' => ['nullable', 'string', Rule::in(['asc', 'desc'])],

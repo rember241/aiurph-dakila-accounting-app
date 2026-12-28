@@ -9,7 +9,6 @@ use Illuminate\Validation\ValidationException;
 use Modules\Accounting\Models\ChartOfAccounts\Account;
 use Modules\Accounting\Services\CashFlow\CashAccountTypes;
 use Modules\Accounting\Services\CurrentTenantContext;
-use Modules\Users\Models\Tenant;
 use RuntimeException;
 use Throwable;
 
@@ -324,8 +323,8 @@ class ChartOfAccountsCommandService
                 $classificationChanged = $classificationChanged
                     || (strtolower(trim($original, ' ')) === 'input vat') !== (strtolower(trim($account->name, ' ')) === 'input vat');
             }
-            if (($classificationChanged || $account->isDirty('status')) && $this->isCompanyDefaultAccount($account)) {
-                throw ValidationException::withMessages(['account' => 'Change the company default before changing the account classification or status.']);
+            if (($classificationChanged || $account->isDirty('status')) && $this->hasArchivedCompanyReference($account)) {
+                throw ValidationException::withMessages(['account' => 'This account is referenced by archived company records. Its classification and status are protected.']);
             }
             $this->protectJournalHistory($account, $tenantId, $classificationChanged);
             $account->save();
@@ -432,27 +431,28 @@ class ChartOfAccountsCommandService
             throw new RuntimeException('Account already has journal activity and cannot be deleted.');
         }
 
-        if ($this->isCompanyDefaultAccount($account) || $this->hasLegacyReference($account)) {
-            throw new RuntimeException('Account is assigned in company default posting settings. Change the default account first before deleting it.');
+        if ($this->hasArchivedCompanyReference($account) || $this->hasLegacyReference($account)) {
+            throw new RuntimeException('This account is referenced by archived records and cannot be deleted.');
         }
     }
 
-    private function isCompanyDefaultAccount(Account $account): bool
+    private function hasArchivedCompanyReference(Account $account): bool
     {
         $accountId = (string) $account->getKey();
-        $companyDefaultColumns = [
+        $fields = array_intersect(Schema::getColumnListing('tenants'), [
             'default_accounts_receivable_account_id',
             'default_sales_income_account_id',
             'default_inventory_asset_account_id',
             'default_cogs_account_id',
+            'default_cog_account_id',
             'default_sales_tax_payable_account_id',
             'default_cash_receipt_account_id',
             'default_check_receipt_account_id',
             'default_bank_receipt_account_id',
             'default_online_receipt_account_id',
-        ];
+        ]);
 
-        return Tenant::query()->whereAny($companyDefaultColumns, '=', $accountId)->exists();
+        return $fields !== [] && DB::table('tenants')->whereAny($fields, '=', $accountId)->exists();
     }
 
     // Keep the existing deletion safeguard: these legacy FKs would otherwise

@@ -1,11 +1,8 @@
 import { z } from 'zod'
 
 import { zUuid } from '@/lib/schemas/uuid'
-import { isValidTimeZone, tenantRecordSchema } from '@/features/(protected)/users/tenants/model/tenants.schema'
-import {
-  orgUnitStatusSchema,
-  orgUnitTypeSchema
-} from '@/features/(protected)/users/company-structure/model/company-structure.schema'
+import { isValidTimeZone } from './company-profile'
+import { orgUnitStatusSchema, orgUnitTypeSchema } from '@/features/(protected)/users/shared/model/org-unit'
 
 const tenantSlugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
@@ -106,7 +103,7 @@ export const companyOnboardingFormSchema = z
 
 export const companyOnboardingResponseSchema = z.object({
   data: z.object({
-    tenant: tenantRecordSchema,
+    tenant: z.object({ id: zUuid(), name: z.string().min(1), slug: z.string(), timezone: z.string() }),
     organization: z.object({
       root_org_unit: onboardingRootOrgUnitSchema.nullable()
     }),

@@ -3,6 +3,7 @@
 namespace Modules\Users\Services\Roles;
 
 use App\Services\Audit\AuditLogService;
+use App\Support\ModuleAvailability;
 use Illuminate\Support\Facades\DB;
 use Modules\Users\Models\OrgUnit;
 use Modules\Users\Models\Role;
@@ -118,6 +119,17 @@ class RoleCommandService
                 $this->normalizeModulePermissions(is_array($baseModulePermissions) ? $baseModulePermissions : null),
                 $effectiveAccessLevel
             );
+            // The Free editor cannot see or submit archived grants. Keep them
+            // from storage only, respecting a downgrade to read-only access.
+            $stored = is_array($role->module_permissions) ? $role->module_permissions : [];
+            foreach (ModuleAvailability::disabledModules() as $module) {
+                if (isset($stored[$module]) && is_array($stored[$module])) {
+                    $verbs = array_intersect($stored[$module], RolePermissionMatrix::allowedVerbsForAccessLevel($effectiveAccessLevel));
+                    if ($verbs !== []) {
+                        $payload['module_permissions'][$module] = array_values($verbs);
+                    }
+                }
+            }
         }
 
         $payload = $this->applyOrgUnitContext($payload);

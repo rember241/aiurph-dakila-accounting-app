@@ -1,7 +1,6 @@
 import { laravelBrowserClient } from '@/lib/axios/auth/laravel-browser-client'
 
 import {
-  companyOnboardingApiErrorSchema,
   companyOnboardingFormSchema,
   companyOnboardingResponseSchema
 } from '@/features/onboarding/model/company-onboarding.schema'

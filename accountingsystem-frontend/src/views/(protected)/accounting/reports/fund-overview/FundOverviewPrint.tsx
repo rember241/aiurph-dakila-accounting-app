@@ -32,8 +32,7 @@ export default function FundOverviewPrint({ companyName, dates, data, currencyRe
   return (
     <Box sx={{ display: 'none', displayPrint: 'block' }}>
       <PrintableReportFrame
-        company={null}
-        fallbackCompanyName={companyName}
+        companyName={companyName}
         documentTitle='Fund Overview'
         subtitle={`${dates} · ${data.currency}`}
       >

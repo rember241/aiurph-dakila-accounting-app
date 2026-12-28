@@ -11,7 +11,7 @@ import CloseIcon from '../../svg/Close'
 import RadioCircleIcon from '../../svg/RadioCircle'
 import RadioCircleMarkedIcon from '../../svg/RadioCircleMarked'
 
-type NavCollapseIconsProps = HTMLAttributes<HTMLSpanElement> & {
+type NavCollapseIconsProps = HTMLAttributes<HTMLButtonElement> & {
   closeIcon?: ReactElement
   lockedIcon?: ReactElement
   unlockedIcon?: ReactElement
@@ -48,33 +48,29 @@ const NavCollapseIcons = (props: NavCollapseIconsProps) => {
   }
 
   return (
-    <>
-      {isBreakpointReached ? (
-        <span role='button' tabIndex={0} style={{ display: 'flex', cursor: 'pointer' }} onClick={handleClose} {...rest}>
-          {closeIcon ?? <CloseIcon />}
-        </span>
-      ) : isCollapsed ? (
-        <span
-          role='button'
-          tabIndex={0}
-          style={{ display: 'flex', cursor: 'pointer' }}
-          onClick={() => handleClick('lock')}
-          {...rest}
-        >
-          {unlockedIcon ?? <RadioCircleIcon />}
-        </span>
-      ) : (
-        <span
-          role='button'
-          tabIndex={0}
-          style={{ display: 'flex', cursor: 'pointer' }}
-          onClick={() => handleClick('unlock')}
-          {...rest}
-        >
-          {lockedIcon ?? <RadioCircleMarkedIcon />}
-        </span>
-      )}
-    </>
+    <button
+      type='button'
+      aria-label={isBreakpointReached ? 'Close navigation' : isCollapsed ? 'Expand navigation' : 'Collapse navigation'}
+      aria-expanded={isBreakpointReached ? undefined : !isCollapsed}
+      style={{
+        display: 'grid',
+        placeItems: 'center',
+        minWidth: 36,
+        minHeight: 44,
+        cursor: 'pointer',
+        color: 'inherit',
+        background: 'transparent',
+        border: 0
+      }}
+      onClick={isBreakpointReached ? handleClose : () => handleClick(isCollapsed ? 'lock' : 'unlock')}
+      {...rest}
+    >
+      {isBreakpointReached
+        ? (closeIcon ?? <CloseIcon />)
+        : isCollapsed
+          ? (unlockedIcon ?? <RadioCircleIcon />)
+          : (lockedIcon ?? <RadioCircleMarkedIcon />)}
+    </button>
   )
 }
 

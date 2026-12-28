@@ -7,7 +7,6 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Modules\Accounting\Models\ChartOfAccounts\Account;
 use Modules\Accounting\Models\FundSources\FundSource;
@@ -129,26 +128,11 @@ class JournalEntryVoidApiTest extends TestCase
             'name' => 'Archived Cheque Disbursements',
             'status' => 'active',
         ]);
-        $bankAccount = Account::query()->create([
-            'company_id' => $company->getKey(),
-            'tenant_id' => $company->getKey(),
-            'code' => '1100',
-            'name' => 'Bank',
-            'type' => 'asset',
-            'is_posting' => true,
-            'status' => 'active',
-        ]);
-        $bookId = (string) Str::uuid();
-        DB::table('cheque_books')->insert([
-            'id' => $bookId,
-            'company_id' => $company->getKey(),
-            'bank_account_id' => $bankAccount->getKey(),
-            'name' => 'Main Book',
-            'bank_name' => 'Bank',
-            'start_number' => 1,
-            'end_number' => 5,
-            'next_number' => 2,
-        ]);
+        Schema::create('cheque_disbursements', function (Blueprint $table) {
+            $table->uuid('company_id');
+            $table->uuid('journal_entry_id');
+            $table->uuid('reversal_journal_entry_id');
+        });
 
         $entryIds = [];
         foreach ([1, 2] as $entryNumber) {
@@ -164,17 +148,9 @@ class JournalEntryVoidApiTest extends TestCase
             ])->getKey();
         }
         DB::table('cheque_disbursements')->insert([
-            'id' => (string) Str::uuid(),
             'company_id' => $company->getKey(),
-            'cheque_book_id' => $bookId,
-            'bank_account_id' => $bankAccount->getKey(),
             'journal_entry_id' => $entryIds[0],
             'reversal_journal_entry_id' => $entryIds[1],
-            'cheque_date' => '2046-02-10',
-            'payee_name' => 'Supplier',
-            'amount' => 250,
-            'amount_in_words' => 'Two Hundred Fifty',
-            'status' => 'voided',
         ]);
 
         foreach ($entryIds as $entryId) {

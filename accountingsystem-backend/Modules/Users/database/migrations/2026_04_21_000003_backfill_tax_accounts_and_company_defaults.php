@@ -6,14 +6,6 @@ use Modules\Accounting\Models\ChartOfAccounts\Account;
 use Modules\Users\Models\Company;
 
 return new class extends Migration {
-    private const DEFAULT_ACCOUNT_CODES = [
-        'default_accounts_receivable_account_id' => '1310',
-        'default_sales_income_account_id' => '4110',
-        'default_inventory_asset_account_id' => '1410',
-        'default_cogs_account_id' => '5111',
-        'default_sales_tax_payable_account_id' => '2311',
-    ];
-
     /**
      * @var list<array<string, mixed>>
      */
@@ -139,27 +131,6 @@ return new class extends Migration {
                 'description' => null,
                 'is_system' => true,
             ]);
-        }
-
-        $updates = [];
-
-        foreach (self::DEFAULT_ACCOUNT_CODES as $column => $code) {
-            if (!empty($company->{$column})) {
-                continue;
-            }
-
-            $account = Account::query()
-                ->where('company_id', $companyId)
-                ->where('code', $code)
-                ->first();
-
-            if ($account instanceof Account) {
-                $updates[$column] = (string) $account->getKey();
-            }
-        }
-
-        if ($updates !== []) {
-            $company->forceFill($updates)->save();
         }
     }
 };

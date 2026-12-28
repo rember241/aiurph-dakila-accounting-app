@@ -285,6 +285,21 @@ class RoleApiTest extends TestCase
             ->assertJsonPath('data.role_type', 'custom')
             ->assertJsonPath('data.org_unit.id', (string) $financeDepartment->getKey())
             ->assertJsonPath('data.members_count', 1);
+
+        $foreignUnit = OrgUnit::create([
+            'company_id' => $otherTenant->id, 'name' => 'Other department', 'type' => 'department',
+        ]);
+        $this->getJson('/api/v1/roles?org_unit_id='.$foreignUnit->id)->assertUnprocessable();
+        $this->putJson("/api/v1/roles/$roleId", ['org_unit_id' => $foreignUnit->id])->assertUnprocessable();
+        $this->putJson("/api/v1/roles/$roleId", ['name' => 'Updated Accountant'])->assertOk()
+            ->assertJsonPath('data.org_unit.id', $financeDepartment->id)
+            ->assertJsonPath('data.members_count', 1);
+
+        // A malformed historical link must not expose the other company's structure.
+        Role::query()->whereKey($roleId)->update(['org_unit_id' => $foreignUnit->id]);
+        $this->getJson("/api/v1/roles/$roleId")->assertOk()
+            ->assertJsonPath('data.org_unit_id', null)
+            ->assertJsonPath('data.org_unit', null);
     }
 
     public function test_read_access_level_rejects_write_like_module_permissions(): void
@@ -317,6 +332,14 @@ class RoleApiTest extends TestCase
 
         $response->assertStatus(422)
             ->assertJsonValidationErrors(['module_permissions']);
+
+        foreach (['users', 'org_units', 'settings', 'inventory', 'sales', 'customers', 'expenses'] as $disabled) {
+            $this->postJson('/api/v1/roles', [
+                'key' => 'blocked', 'name' => 'Blocked', 'status' => 'active',
+                'access_level' => 'write', 'permission_scope' => 'global',
+                'module_permissions' => [$disabled => ['write']],
+            ])->assertUnprocessable()->assertJsonValidationErrors('module_permissions');
+        }
 
         $this->assertDatabaseMissing('roles', [
             'tenant_id' => $tenant->id,
@@ -377,8 +400,10 @@ class RoleApiTest extends TestCase
             'access_level' => 'write',
             'permission_scope' => 'department',
             'module_permissions' => [
-                'inventory' => ['read', 'write', 'delete'],
-                'sales' => ['read', 'create'],
+                'accounting' => ['read', 'write', 'delete'],
+                'journal' => ['read', 'create'],
+                'inventory' => ['read', 'write'],
+                'sales' => ['read'],
             ],
             'description' => 'Write-enabled role.',
         ]);
@@ -394,14 +419,18 @@ class RoleApiTest extends TestCase
 
         $response->assertOk()
             ->assertJsonPath('data.access_level', 'read')
+            ->assertJsonPath('data.module_permissions.accounting', ['read'])
+            ->assertJsonPath('data.module_permissions.journal', ['read'])
             ->assertJsonMissingPath('data.module_permissions.inventory')
             ->assertJsonMissingPath('data.module_permissions.sales');
 
         $role->refresh();
 
         $this->assertSame([
-            'inventory' => ['read'],
+            'accounting' => ['read'],
+            'journal' => ['read'],
             'sales' => ['read'],
+            'inventory' => ['read'],
         ], $role->module_permissions);
     }
 
@@ -812,7 +841,7 @@ class RoleApiTest extends TestCase
             'permission_scope' => 'global',
             'module_permissions' => [
                 'roles' => ['read', 'write'],
-                'users' => ['read', 'write'],
+                'accounting' => ['read', 'write'],
             ],
             'description' => 'Updated by owner.',
         ]);

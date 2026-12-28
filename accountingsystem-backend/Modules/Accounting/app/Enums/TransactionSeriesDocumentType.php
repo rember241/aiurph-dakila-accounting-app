@@ -8,7 +8,6 @@ namespace Modules\Accounting\Enums;
 enum TransactionSeriesDocumentType: string
 {
     case JOURNAL_ENTRY = 'journal_entry';
-    case SALES_INVOICE = 'sales_invoice';
 
     public static function values(): array
     {

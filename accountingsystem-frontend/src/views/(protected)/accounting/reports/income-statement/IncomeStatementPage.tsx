@@ -33,7 +33,7 @@ import { AppliedHeader, CurrencyReview, NoReportAccounts, ReportNotice, ReportSc
 import PrintableReportFrame from '@components/app/Accounting/PrintableReportFrame'
 import ReportSummaryCards from '@components/app/Accounting/ReportSummaryCards'
 
-function IncomeStatement({ companyId, companyName, companySettings, accountsData }: ReportProps) {
+function IncomeStatement({ companyId, companyName, accountsData }: ReportProps) {
   // Filter drawer states
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [startDate, setStartDate] = useState<Dayjs>(dayjs().startOf('month'))
@@ -330,8 +330,7 @@ function IncomeStatement({ companyId, companyName, companySettings, accountsData
           />
 
           <PrintableReportFrame
-            company={companySettings}
-            fallbackCompanyName={companyName}
+            companyName={companyName}
             documentTitle={title}
             subtitle={dateText}
           >

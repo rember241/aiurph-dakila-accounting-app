@@ -6,12 +6,11 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
 use Modules\Accounting\Models\ChartOfAccounts\Account;
 use Modules\Accounting\Models\FundSources\FundSource;
 use Modules\Users\Models\Company;
-use Modules\Users\Models\Role;
-use Modules\Users\Models\TenantMembership;
 use Tests\TestCase;
 
 class FreeAccountingBoundaryTest extends TestCase
@@ -36,72 +35,38 @@ class FreeAccountingBoundaryTest extends TestCase
         $paths = collect(Route::getRoutes()->getRoutes())->map(fn ($route) => $route->uri());
         $this->assertContains('api/v1/fund-overview', $paths);
         $this->assertSame([], $paths->filter(fn ($path) => preg_match(
-            '~^api/v1/(?:accounting/)?(?:fixed-assets|bank-reconciliation|aging|close-checklist|sales-invoices|customers|expenses|inventories|inventory|cheque-disbursements)(?:/|$)~',
+            '~^api/v1/(?:accounting/)?(?:fixed-assets|bank-reconciliation|aging|close-checklist|sales-invoices|customers|expenses|inventories|inventory|cheque-disbursements|cheque-books|cheque-templates|users|org-units|settings/defaults|settings/user|settings/company/logo)(?:/|$)~',
             $path
         ))->values()->all());
+        $this->owner('local');
+        $this->getJson(self::DEFAULTS)->assertNotFound();
+        $this->patchJson(self::DEFAULTS, [])->assertNotFound();
     }
 
-    public function test_defaults_belong_to_the_current_company_and_rejected_changes_have_no_effect(): void
+    public function test_clean_install_has_no_paid_schema_or_posting_assignments(): void
     {
+        foreach (['accounting_defaults', 'cheque_books', 'cheque_disbursements', 'sales_invoices', 'customers', 'expenses', 'inventory_items'] as $table) {
+            $this->assertFalse(Schema::hasTable($table), $table);
+        }
+        $this->assertSame([], preg_grep('/^default_.*_account_id$|^(invoice|document)_/', Schema::getColumnListing('tenants')));
+    }
+
+    public function test_archived_references_cannot_be_cleared_by_account_deletion(): void
+    {
+        Schema::table('tenants', fn ($table) => $table->uuid('default_bank_receipt_account_id')->nullable());
+        Schema::create('accounting_defaults', fn ($table) => $table->uuid('sales_income_account_id'));
         $other = $this->owner('other');
-        $foreign = Account::factory()->create(['company_id' => $other->id, 'type' => 'asset', 'status' => 'active', 'is_posting' => true]);
         $company = $this->owner('local');
-        $local = Account::factory()->create(['company_id' => $company->id, 'type' => 'asset', 'status' => 'active', 'is_posting' => true]);
-        $key = 'accounts_receivable_account_id';
-        $this->getJson(self::DEFAULTS)->assertOk()->assertJsonPath('data.'.$key, null);
-        $this->patchJson(self::DEFAULTS, [$key => $local->id])->assertOk()
-            ->assertJsonPath('data.accounts_receivable_account.name', $local->name);
-        $this->assertDatabaseHas('audit_logs', ['action' => 'accounting_defaults.updated', 'tenant_id' => $company->id]);
-        $audits = DB::table('audit_logs')->count();
-        foreach ([[$key => $foreign->id], [$key => null, 'cogs_account_id' => $local->id]] as $attempt) {
-            $this->patchJson(self::DEFAULTS, $attempt)->assertUnprocessable();
-            $this->assertDatabaseCount('audit_logs', $audits);
-            $this->getJson(self::DEFAULTS)->assertOk()->assertJsonPath('data.'.$key, $local->id)->assertDontSee($foreign->id);
-        }
-        $this->assertNull($other->fresh()->default_accounts_receivable_account_id);
-        $company->forceFill(['default_accounts_receivable_account_id' => $foreign->id])->save();
-        $this->getJson(self::DEFAULTS)->assertOk()->assertJsonPath('data.'.$key, null)
-            ->assertJsonPath('data.review_required.0', $key)->assertDontSee($foreign->id);
-        $this->getJson('/api/v1/settings/company')->assertOk()->assertJsonPath('data.default_'.$key, null)
-            ->assertDontSee($foreign->id)->assertDontSee($foreign->name);
-        $other->forceFill(['default_accounts_receivable_account_id' => $local->id])->save();
-        $this->deleteJson('/api/v1/accounts/'.$local->id)->assertConflict()->assertDontSee($other->id);
-        $this->assertSame($local->id, $other->fresh()->default_accounts_receivable_account_id);
-        $this->assertDatabaseCount('audit_logs', $audits);
-    }
+        $account = Account::factory()->create(['company_id' => $company->id, 'is_system' => false]);
+        $path = '/api/v1/accounts/'.$account->id;
+        DB::table('tenants')->where('id', $other->id)->update(['default_bank_receipt_account_id' => $account->id]);
+        $this->deleteJson($path)->assertConflict()->assertDontSee($other->id);
+        $this->assertSame($account->id, $other->fresh()->default_bank_receipt_account_id);
 
-    public function test_patching_defaults_requires_both_read_and_write_access(): void
-    {
-        $company = $this->owner('local');
-        $account = Account::factory()->create(['company_id' => $company->id, 'type' => 'asset', 'status' => 'active', 'is_posting' => true]);
-        $company->forceFill(['default_accounts_receivable_account_id' => $account->id])->save();
-        $member = User::factory()->create(['company_id' => $company->id]);
-        $membership = TenantMembership::create([
-            'tenant_id' => $company->id, 'user_id' => $member->id, 'status' => 'active',
-            'invited_by_user_id' => $company->owner_user_id, 'joined_at' => now(),
-        ]);
-        $role = Role::create([
-            'tenant_id' => $company->id, 'system_generated' => false, 'key' => 'defaults-access',
-            'name' => 'Defaults access', 'department' => 'Finance', 'status' => 'active',
-            'access_level' => 'write', 'permission_scope' => 'department', 'module_permissions' => ['accounting' => ['write']],
-        ]);
-        $membership->roles()->attach($role->id);
-        Sanctum::actingAs($member, [], 'sanctum');
-        $this->withHeader('X-Company-ID', $company->id);
-        $auditCount = DB::table('audit_logs')->count();
-        $clear = ['accounts_receivable_account_id' => null];
-        $this->getJson(self::DEFAULTS)->assertForbidden();
-        foreach ([[], $clear] as $payload) {
-            $this->patchJson(self::DEFAULTS, $payload)->assertForbidden()->assertDontSee($account->id)->assertDontSee($account->name);
-        }
-        $role->update(['module_permissions' => ['accounting' => ['read']]]);
-        $this->getJson(self::DEFAULTS)->assertOk()->assertJsonPath('data.accounts_receivable_account_id', $account->id);
-        $this->patchJson(self::DEFAULTS, $clear)->assertForbidden();
-        $this->assertDatabaseCount('audit_logs', $auditCount);
-        $this->assertSame($account->id, $company->fresh()->default_accounts_receivable_account_id);
-        $role->update(['module_permissions' => ['accounting' => ['read', 'write']]]);
-        $this->patchJson(self::DEFAULTS, $clear)->assertOk()->assertJsonPath('data.accounts_receivable_account_id', null);
-        $this->assertNull($company->fresh()->default_accounts_receivable_account_id);
+        $legacy = Account::factory()->create(['company_id' => $company->id, 'is_system' => false]);
+        DB::table('accounting_defaults')->insert(['sales_income_account_id' => $legacy->id]);
+        $this->deleteJson('/api/v1/accounts/'.$legacy->id)->assertConflict();
+        $this->assertDatabaseHas('accounting_defaults', ['sales_income_account_id' => $legacy->id]);
     }
 
     public function test_changed_actor_and_company_cannot_write_or_export_from_a_stale_tab(): void

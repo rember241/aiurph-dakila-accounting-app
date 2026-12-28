@@ -39,7 +39,7 @@ export type JournalItem = {
   accountName: string
   taxName?: string | null
   taxRate?: number | null
-  isGeneratedInputVat?: boolean
+  isGeneratedInputVat?: boolean | null
   description?: string | null
   type: NormalBalance
   amount: number | null

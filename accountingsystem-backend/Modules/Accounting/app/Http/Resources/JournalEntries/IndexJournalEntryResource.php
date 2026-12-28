@@ -22,7 +22,7 @@ class IndexJournalEntryResource extends JsonResource
                 'accountName' => $item->account?->name ?? 'Invalid account',
                 'taxName' => $item->tax?->name ?? '',
                 'taxRate' => $item->tax?->rate ?? 0.0,
-                'isGeneratedInputVat' => (bool) $item->is_generated_input_vat,
+                'isGeneratedInputVat' => $item->is_generated_input_vat,
                 'description' => $item->description ?? '',
                 'type' => $item->type,
                 'amount' => $value === null ? null : (float) $value,

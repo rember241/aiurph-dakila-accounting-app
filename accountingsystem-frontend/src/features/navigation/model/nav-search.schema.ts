@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const navSearchSectionSchema = z.enum(['Dashboard', 'Sales', 'Inventory', 'Accounting', 'Users'])
+export const navSearchSectionSchema = z.enum(['Accounting', 'Administration'])
 
 export const navSearchEntrySchema = z.object({
   id: z.string(),

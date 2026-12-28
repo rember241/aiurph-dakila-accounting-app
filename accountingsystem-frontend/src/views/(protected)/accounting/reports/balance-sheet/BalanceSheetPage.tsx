@@ -40,7 +40,7 @@ import EarningsReview from './components/EarningsReview'
 import PrintableReportFrame from '@components/app/Accounting/PrintableReportFrame'
 import ReportSummaryCards from '@components/app/Accounting/ReportSummaryCards'
 
-function BalanceSheet({ companyId, companyName, companySettings, accountsData }: ReportProps) {
+function BalanceSheet({ companyId, companyName, accountsData }: ReportProps) {
   // Filter drawer states
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [date, setDate] = useState<Dayjs>(dayjs())
@@ -331,8 +331,7 @@ function BalanceSheet({ companyId, companyName, companySettings, accountsData }:
           />
 
           <PrintableReportFrame
-            company={companySettings}
-            fallbackCompanyName={companyName}
+            companyName={companyName}
             documentTitle={title}
             subtitle={dateText}
           >

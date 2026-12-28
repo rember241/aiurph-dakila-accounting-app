@@ -31,10 +31,8 @@ import RolesFilters from '@views/(protected)/users/roles/components/RolesFilters
 import { getRoleTableColumns } from '@views/(protected)/users/roles/components/RoleTableColumns'
 import RolesTable from '@views/(protected)/users/roles/components/RolesTable'
 import { useRolesController } from '@views/(protected)/users/roles/useRolesController'
-import UserManagementSkeleton from '@views/(protected)/users/user-management/components/UserManagementSkeleton'
-import UserManagementStateCard from '@views/(protected)/users/user-management/components/UserManagementStateCard'
-import AccessControlManual from '@views/(protected)/users/components/AccessControlManual'
-import PermissionsReference from '@views/(protected)/users/components/PermissionsReference'
+import RolesSkeleton from './components/RolesSkeleton'
+import RolesStateCard from './components/RolesStateCard'
 import CustomKPICard from '@components/app/CustomKPICard'
 import { useCurrentTenantAccess } from '@/features/auth/access/components/CurrentTenantAccessProvider'
 import { APP_ABILITIES } from '@/features/auth/access/model/access.schema'
@@ -71,7 +69,6 @@ function RolesPage() {
   const canCreateRoles = access.can(APP_ABILITIES.rolesCreate)
   const canEditRoles = access.can(APP_ABILITIES.rolesWrite)
   const canDeleteRoles = access.can(APP_ABILITIES.rolesDelete)
-  const canReadOrgUnits = access.can(APP_ABILITIES.orgUnitsRead)
   const canManageRoles = canCreateRoles || canEditRoles || canDeleteRoles
 
   const {
@@ -87,7 +84,7 @@ function RolesPage() {
     setRolesStatus,
     setRolesAccess,
     deleteRole
-  } = useRolesController({ canReadOrgUnits })
+  } = useRolesController()
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<RoleStatus | ''>('')
@@ -452,16 +449,6 @@ function RolesPage() {
         </Alert>
       ) : null}
 
-      {canManageRoles && !canReadOrgUnits ? (
-        <Alert severity='info' sx={{ mb: 3 }}>
-          Company-structure read access is not available for this role, so org unit role context options are limited to
-          company-wide assignments.
-        </Alert>
-      ) : null}
-
-      <AccessControlManual />
-      <PermissionsReference />
-
       {errorMessage ? (
         <Alert severity='error' sx={{ mb: 3 }}>
           {errorMessage}
@@ -469,9 +456,9 @@ function RolesPage() {
       ) : null}
 
       {isBootstrapping ? (
-        <UserManagementSkeleton />
+        <RolesSkeleton />
       ) : roles.length === 0 ? (
-        <UserManagementStateCard
+        <RolesStateCard
           iconClassName='bx bx-shield-plus'
           title='No roles yet'
           description='Create your first role to start assigning role-based access in the ERP system.'
@@ -479,7 +466,7 @@ function RolesPage() {
           onAction={canCreateRoles ? openCreateForm : undefined}
         />
       ) : filteredRoles.length === 0 ? (
-        <UserManagementStateCard
+        <RolesStateCard
           iconClassName='bx bx-search-alt'
           title='No matching roles found'
           description='No roles matched your current search and filter criteria. Clear filters to see all roles.'
@@ -515,7 +502,6 @@ function RolesPage() {
         open={isFormOpen}
         mode={editingRole ? 'edit' : 'create'}
         defaultRole={editingRole}
-        orgUnitOptions={orgUnitOptions}
         isSubmitting={isSaving}
         onClose={closeForm}
         onSubmit={handleSubmitRole}

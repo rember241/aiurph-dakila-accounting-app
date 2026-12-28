@@ -12,7 +12,7 @@ use Modules\Users\Support\RolePermissionMatrix;
  * Expected shape:
  *  {
  *    "accounting": ["read", "write"],
- *    "users": ["read"]
+ *    "roles": ["read"]
  *  }
  *
  * Notes:

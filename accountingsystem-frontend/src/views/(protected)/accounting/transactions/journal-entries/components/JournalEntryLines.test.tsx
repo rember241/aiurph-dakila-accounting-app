@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import { renderToStaticMarkup } from 'react-dom/server'
 
+import { journalRow } from '@/features/(protected)/accounting/transactions/journal-entries/model/journal-entries.schema'
 import type { JournalItem } from '@/features/(protected)/accounting/transactions/journal-entries/model/journal-entries.types'
 import JournalEntryLines from './JournalEntryLines'
 
@@ -37,6 +38,25 @@ test('the generated VAT debit is counted once alongside the taxed base', () => {
   assert.match(html, /VAT 12%/)
   assert.equal(html.match(/\b12\.00/g)?.length, 1)
   assert.doesNotMatch(html, /124\.00|role="alert"/)
+})
+
+test('legacy VAT with unknown origin is neither manual nor generated and counts once', () => {
+  const row = journalRow.parse({
+    id: '807c476e-8d2b-44ad-b308-552685363554', version: 'a'.repeat(64), sourceLinked: true,
+    prefix: 'JV', journalNumber: 1, date: '2026-12-01', type: 'general', status: 'posted',
+    fundSource: 'General', referenceNumber: 'A', amount: 112,
+    journalItems: [
+      { ...expense, isGeneratedInputVat: false },
+      { ...vat, isGeneratedInputVat: null },
+      { ...payable, isGeneratedInputVat: false }
+    ]
+  })
+
+  const { html, totals } = render(112, row.journalItems)
+
+  assert.deepEqual(totals, ['112.00', '112.00'])
+  assert.equal(html.match(/Line origin unknown/g)?.length, 1)
+  assert.doesNotMatch(html, /manual|generated input VAT/i)
 })
 
 test('manual VAT and repeated account lines remain distinct, with exact decimal totals', () => {

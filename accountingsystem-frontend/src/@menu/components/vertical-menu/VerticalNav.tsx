@@ -4,6 +4,8 @@
 import { useEffect, useRef } from 'react'
 import type { HTMLAttributes } from 'react'
 
+import FocusTrap from '@mui/material/Unstable_TrapFocus'
+
 // Third-party Imports
 import classnames from 'classnames'
 import type { CSSObject } from '@emotion/styled'
@@ -91,6 +93,7 @@ const VerticalNav = (props: VerticalNavProps) => {
 
   // Find the breakpoint from which screen size responsive behavior should enable and if its reached or not
   const breakpointReached = useMediaQuery(customBreakpoint ?? (breakpoint ? mergedBreakpoints[breakpoint] : breakpoint))
+  const drawerOpen = !!breakpointReached && !!isToggledContext
 
   // UseEffect, update verticalNav state to set initial values and update values on change
   useEffect(() => {
@@ -165,6 +168,10 @@ const VerticalNav = (props: VerticalNavProps) => {
 
   return (
     <StyledVerticalNav
+      inert={!!breakpointReached && !isToggledContext}
+      onKeyDown={event => {
+        if (drawerOpen && event.key === 'Escape') handleBackdropClick()
+      }}
       width={defaultCollapsed && !widthContext ? collapsedWidth : width}
       isBreakpointReached={isBreakpointReachedContext}
       collapsedWidth={collapsedWidth}
@@ -189,51 +196,54 @@ const VerticalNav = (props: VerticalNavProps) => {
       {...rest}
     >
       {/* VerticalNav Container for hover effect when verticalNav is collapsed */}
-      <StyledVerticalNavContainer
-        width={widthContext}
-        className={verticalNavClasses.container}
-        transitionDuration={transitionDurationContext}
-        {
-          // eslint-disable-next-line lines-around-comment
-          /* Toggle verticalNav on hover only when isPopoutWhenCollapsedContext(default false) is false */
-          ...(!isPopoutWhenCollapsedContext &&
-            isCollapsedContext &&
-            !breakpointReached && {
-              onMouseEnter: handleVerticalNavHover,
-              onMouseLeave: handleVerticalNavHoverOut
-            })
-        }
-      >
-        {/* VerticalNav Container to apply styling like background */}
-        <StyledVerticalNavBgColorContainer
-          className={verticalNavClasses.bgColorContainer}
-          backgroundColor={backgroundColor}
+      <FocusTrap open={drawerOpen}>
+        <StyledVerticalNavContainer
+          tabIndex={-1}
+          role={drawerOpen ? 'dialog' : undefined}
+          aria-modal={drawerOpen || undefined}
+          aria-label={drawerOpen ? 'Main navigation' : undefined}
+          width={widthContext}
+          className={verticalNavClasses.container}
+          transitionDuration={transitionDurationContext}
+          {
+            // eslint-disable-next-line lines-around-comment
+            /* Toggle verticalNav on hover only when isPopoutWhenCollapsedContext(default false) is false */
+            ...(!isPopoutWhenCollapsedContext &&
+              isCollapsedContext &&
+              !breakpointReached && {
+                onMouseEnter: handleVerticalNavHover,
+                onMouseLeave: handleVerticalNavHoverOut
+              })
+          }
         >
-          {children}
-        </StyledVerticalNavBgColorContainer>
+          {/* VerticalNav Container to apply styling like background */}
+          <StyledVerticalNavBgColorContainer
+            className={verticalNavClasses.bgColorContainer}
+            backgroundColor={backgroundColor}
+          >
+            {children}
+          </StyledVerticalNavBgColorContainer>
 
-        {/* Display verticalNav background image if provided by user through props */}
-        {backgroundImage && (
-          // eslint-disable-next-line lines-around-comment
-          /* VerticalNav Background Image */
-          <img
-            className={classnames(verticalNavClasses.image, styles.root)}
-            src={backgroundImage}
-            alt='verticalNav background'
-          />
-        )}
-      </StyledVerticalNavContainer>
+          {/* Display verticalNav background image if provided by user through props */}
+          {backgroundImage && (
+            // eslint-disable-next-line lines-around-comment
+            /* VerticalNav Background Image */
+            <img
+              className={classnames(verticalNavClasses.image, styles.root)}
+              src={backgroundImage}
+              alt='verticalNav background'
+            />
+          )}
+        </StyledVerticalNavContainer>
+      </FocusTrap>
 
       {/* When verticalNav is toggled on smaller screen, show/hide verticalNav backdrop */}
       {isToggledContext && breakpointReached && (
         // eslint-disable-next-line lines-around-comment
         /* VerticalNav Backdrop */
         <StyledBackdrop
-          role='button'
-          tabIndex={0}
-          aria-label='backdrop'
+          aria-hidden='true'
           onClick={handleBackdropClick}
-          onKeyPress={handleBackdropClick}
           className={verticalNavClasses.backdrop}
           backdropColor={backdropColor}
         />

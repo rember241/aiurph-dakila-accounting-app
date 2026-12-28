@@ -40,7 +40,18 @@ class GeneralLedgerOpeningBalanceApiTest extends TestCase
             ->assertJsonCount(6)
             ->json())->keyBy('code');
 
-        $this->assertEquals($ledger->sum('debit'), $ledger->sum('credit'));
+        $this->assertEquals(35650, $ledger->sum('debit'));
+        $this->assertEquals(35650, $ledger->sum('credit'));
+        $this->getJson('/api/v1/fund-overview?'.http_build_query([
+            'date_from' => $month->copy()->startOfMonth()->toDateString(),
+            'date_to' => $month->copy()->endOfMonth()->toDateString(),
+        ]))
+            ->assertOk()
+            ->assertJsonPath('totals.assets', '28800.00')
+            ->assertJsonPath('totals.liabilities', '850.00')
+            ->assertJsonPath('totals.operating', '2950.00')
+            ->assertJsonPath('totals.closing', '27950.00')
+            ->assertJsonPath('totals.difference', '0.00');
         $this->assertCount(3, $ledger['GL-DEMO-BANK']['transactions']);
         $this->assertCount(2, $ledger['GL-DEMO-CARD']['transactions']);
         $this->assertCount(2, $ledger['GL-DEMO-CASH']['transactions']);
@@ -88,10 +99,6 @@ class GeneralLedgerOpeningBalanceApiTest extends TestCase
             'status' => 'active',
             'is_contra' => false,
         ]);
-
-        $company->forceFill([
-            'default_inventory_asset_account_id' => $inventoryAssetAccount->getKey(),
-        ])->save();
 
         $fundSource = FundSource::query()->create([
             'company_id' => $company->getKey(),

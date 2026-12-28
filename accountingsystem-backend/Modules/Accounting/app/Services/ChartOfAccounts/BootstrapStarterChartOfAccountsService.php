@@ -7,23 +7,10 @@ use Modules\Accounting\Models\ChartOfAccounts\Account;
 use Modules\Accounting\Services\CurrentTenantContext;
 use Modules\Accounting\Support\AccountCategoryDetailTypes;
 use Modules\Accounting\Support\GeneralBusinessChartOfAccountsTemplate;
-use Modules\Users\Models\Company;
 use RuntimeException;
 
 final class BootstrapStarterChartOfAccountsService
 {
-    private const DEFAULT_COMPANY_ACCOUNT_CODES = [
-        'default_accounts_receivable_account_id' => '1310',
-        'default_sales_income_account_id' => '4110',
-        'default_inventory_asset_account_id' => '1410',
-        'default_cogs_account_id' => '5111',
-        'default_sales_tax_payable_account_id' => '2311',
-        'default_cash_receipt_account_id' => '1110',
-        'default_check_receipt_account_id' => '1210',
-        'default_bank_receipt_account_id' => '1210',
-        'default_online_receipt_account_id' => '1230',
-    ];
-
     private const NORMAL_BALANCE_MAP = [
         'asset' => 'debit',
         'expense' => 'debit',
@@ -49,10 +36,10 @@ final class BootstrapStarterChartOfAccountsService
     public function createStarterAccounts(): int
     {
         $tenantId = $this->currentTenantContext->companyId();
-        $byCode = [];
         $canonicalEntries = GeneralBusinessChartOfAccountsTemplate::entries();
 
-        DB::transaction(function () use ($tenantId, $canonicalEntries, &$byCode): void {
+        DB::transaction(function () use ($tenantId, $canonicalEntries): void {
+            $byCode = [];
             $this->ensureStarterLookupTypes($canonicalEntries);
             AccountCategoryDetailTypes::install();
 
@@ -116,8 +103,6 @@ final class BootstrapStarterChartOfAccountsService
 
                 $byCode[$code] = $account;
             }
-
-            $this->assignStarterDefaults($tenantId, $byCode);
         });
 
         return count($canonicalEntries);
@@ -169,38 +154,6 @@ final class BootstrapStarterChartOfAccountsService
         }
 
         return self::NORMAL_BALANCE_MAP[$type];
-    }
-
-    /**
-     * @param  array<string, Account>  $accountsByCode
-     */
-    private function assignStarterDefaults(string $companyId, array $accountsByCode): void
-    {
-        $company = Company::query()->find($companyId);
-
-        if (! $company instanceof Company) {
-            return;
-        }
-
-        $updates = [];
-
-        foreach (self::DEFAULT_COMPANY_ACCOUNT_CODES as $column => $code) {
-            if (! empty($company->{$column})) {
-                continue;
-            }
-
-            $account = $accountsByCode[$code] ?? null;
-
-            if ($account instanceof Account) {
-                $updates[$column] = (string) $account->getKey();
-            }
-        }
-
-        if ($updates === []) {
-            return;
-        }
-
-        $company->forceFill($updates)->save();
     }
 
     private function resolveAccountTypeId(string $accountTypeName): int

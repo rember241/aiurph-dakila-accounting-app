@@ -27,7 +27,14 @@ class CurrentTenantAccessApiTest extends TestCase
         Sanctum::actingAs($owner, [], 'sanctum');
 
         foreach (['users', 'org-units'] as $path) {
-            $this->getJson('/api/v1/'.$path)->assertForbidden();
+            $url = '/api/v1/'.$path;
+            $this->getJson($url)->assertNotFound();
+            $this->getJson($url.'/stats')->assertNotFound();
+            $this->postJson($url)->assertNotFound();
+            $this->getJson($url.'/1')->assertNotFound();
+            $this->putJson($url.'/1')->assertNotFound();
+            $this->patchJson($url.'/1/status')->assertNotFound();
+            $this->deleteJson($url.'/1')->assertNotFound();
         }
         foreach (['sales-invoices', 'customers', 'inventories', 'expenses', 'settings/user', 'cheque-disbursements'] as $path) {
             $this->getJson('/api/v1/'.$path)->assertNotFound();
@@ -35,7 +42,14 @@ class CurrentTenantAccessApiTest extends TestCase
         $this->getJson('/api/v1/accounts')->assertOk();
         $this->getJson('/api/v1/roles')->assertOk();
         $this->getJson('/api/v1/settings/company')->assertOk();
-        $this->putJson('/api/v1/settings/company', [])->assertForbidden();
+        $this->putJson('/api/v1/settings/company')->assertStatus(405);
+        $this->putJson('/api/v1/settings/user')->assertNotFound();
+        foreach (['company/logo', 'user/avatar'] as $path) {
+            $this->postJson('/api/v1/settings/'.$path)->assertNotFound();
+            $this->deleteJson('/api/v1/settings/'.$path)->assertNotFound();
+        }
+        $this->postJson('/api/v1/tenants')->assertStatus(405);
+        $this->postJson('/api/v1/tenants/company-setup')->assertStatus(405);
         $this->getJson('/api/v1/accounting/dashboard?startDate=2026-10-01&date=2026-10-23')->assertOk()->assertJsonStructure(['income' => ['totalRevenue', 'totalExpense', 'netTotal'], 'balance' => ['totalAssets', 'totalLiabilities', 'totalEquities']]);
     }
 
